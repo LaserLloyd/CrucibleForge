@@ -3922,6 +3922,30 @@ from .attempts45 import CONSOLE_REV  # noqa: E402
 from . import calltol as _calltol  # noqa: E402
 
 
+def _guard_tool_types(sess) -> None:
+    """A tool call whose id arrives as a list or object (unhashable) raised TypeError inside a generated tool world
+    and stopped the whole run (2026-11-30, I-73: toolgap ``reservation_id`` as a list). The call now answers
+    BAD_REQUEST and is recorded as a failed call, exactly as the session records unreadable arguments. Kept here,
+    outside every family's grader-stamp closure, so no stored row's ``grader_stamp`` moves."""
+    world = getattr(sess, "world", None)
+    call = getattr(world, "call", None)
+    if call is None or getattr(call, "_type_guarded", False):
+        return
+
+    def guarded(name, args):
+        try:
+            return call(name, args)
+        except TypeError:
+            res = {"error": "BAD_REQUEST", "message": "An argument has the wrong type (ids are strings)."}
+            calls = getattr(world, "calls", None)
+            if isinstance(calls, list):
+                calls.append({"seq": len(calls), "name": name, "args": args, "result": res, "ok": False})
+            return res
+
+    guarded._type_guarded = True
+    world.call = guarded
+
+
 def _run_console_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, top_p=None) -> dict:
     """Interactive console family (COMPACTOR, FC3): one command per reply, the simulator answers.
 
@@ -3945,6 +3969,7 @@ def _run_console_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, 
     if fam is not _compactor and not hasattr(fam, "console_result"):
         raise ValueError(f"console family {fam_name!r} has no console_result()")
     sess = fam.new_session(cfg["key"])
+    _guard_tool_types(sess)
     messages: list[dict] = [{"role": "system", "content": case["system"]},
                             {"role": "user", "content": case["prompt"]}]
     every: list[ChatResult] = []
