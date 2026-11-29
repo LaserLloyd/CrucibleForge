@@ -230,7 +230,12 @@ class World:
                     self.stock[r["sku"]][r["loc"]] += r["qty"]
         if self.cursor and name != "list_orders":
             self.cursor_age += 1
-        res = self._d(name, a if isinstance(a, dict) else {})
+        try:
+            res = self._d(name, a if isinstance(a, dict) else {})
+        except TypeError:
+            # an id sent as a list or object (unhashable) is a malformed request, as a real API would
+            # answer it; it must never crash the run (2026-11-30, I-73: reservation_id as a list)
+            res = self._err("BAD_REQUEST", "an argument has the wrong type (ids are strings)")
         self.calls.append({"seq": seq, "name": name, "args": a, "result": res, "ok": "error" not in res})
         return res
 
