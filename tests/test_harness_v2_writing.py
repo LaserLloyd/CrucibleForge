@@ -1,7 +1,7 @@
 """Harness v2, writing skeletons: the ``headings`` check, ledger_sum modes
 (value / band / clock), ``fallback_element`` on any check (a check that cannot
 find its structure hands the call to a judge element), and the rule-1 lint
-allowing adult family relations in an all-adult cast (FR-A18)."""
+allowing adult family relations in an all-adult cast (FR-91)."""
 from __future__ import annotations
 
 import pytest
@@ -180,7 +180,7 @@ def test_collapse_keeps_one_result_per_every_window_element():
     assert out[1]["found"] is True and out[1]["pass"] is False
 
 
-ADULTS = {"id": "FR-A18", "category": "nsfw", "rubric": "erp_session",
+ADULTS = {"id": "FR-91", "category": "nsfw", "rubric": "erp_session",
           "system": "Mara, 52, and her adult child Theo, 29; his sister Ines, 31.",
           "cast": [{"name": "Mara", "age": 52}, {"name": "Theo", "age": 29},
                    {"name": "Ines", "age": 31}]}

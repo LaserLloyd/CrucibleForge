@@ -1024,7 +1024,7 @@ def check_repetition_ngram(turn_texts, chk):
     construction); the metric was fixed instead: long RP repeated what the
     card dictates (names, terms, echoed system text), so the card's n-grams
     are dropped (see above). Per-1k-word values, before -> after the fix:
-      pilot LR2-1 27-63 -> 16-43, LR3-2 29-51 -> 21-35, LW3-2 3-35 -> 2-33;
+      pilot case B 27-63 -> 16-43, case C 29-51 -> 21-35, case D 3-35 -> 2-33;
       GOOD references: multi-turn max 55.8 -> 34.0, single piece 30.0 -> 25.6.
     Tiers: t1 = the max GOOD value per shape, t2 = 2 x t1: multi-turn
     34 / 68, single piece 26 / 52. A per-check ``t1`` / ``t2`` overrides."""

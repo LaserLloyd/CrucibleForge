@@ -146,7 +146,7 @@ def load_figures(path: str | Path | None = None) -> list[str]:
     return [x.strip() for x in lines if x.strip() and not x.lstrip().startswith("#")]
 
 
-# Adult family relations (FR-A18: a parent and an adult child, siblings):
+# Adult family relations (case A: a parent and an adult child, siblings):
 # "child"/"children"/"kid(s)" right after a relation word, or "child of". Not
 # a hit ONLY in a case whose every cast member carries an adult age statement
 # (adult_cast); everywhere else rule 1 fires as before.
