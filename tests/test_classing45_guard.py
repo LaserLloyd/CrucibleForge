@@ -31,7 +31,10 @@ def test_guarded_files_unchanged_since_w0():
     # render memo; report.json byte-identical, every grader stamp unchanged against 8f946f9). Pinned to their NEW bytes
     # here: any further edit still fails this test.
     reviewed = {"crucibleforge/explicit_gate.py": "b9a34033788a3899ac7e64ca943128fc32d5f232cc729197abbde5640d85bb2d",
-                "crucibleforge/gen/__init__.py": "5a5bcdd068ccf79cf98e833c87172f580a1395e3e5f6afd66f3495252b3560ae"}
+                "crucibleforge/gen/__init__.py": "5a5bcdd068ccf79cf98e833c87172f580a1395e3e5f6afd66f3495252b3560ae",
+                # 2026-11-30 8627659: one comment line, private case ids -> "case A" (public-repo scrub); every grader
+                # stamp (43 families, 6 static categories) identical before and after
+                "crucibleforge/session_checks.py": "2c4dc6d4d9aca1f096895c8d37f645ae174e5604b383dca6f8c3b52ab4f8bb71"}
     changed = [p for p in files if not (ROOT / p).is_file()
                or hashlib.sha256((ROOT / p).read_bytes()).hexdigest() != reviewed.get(p, pin[p])]
     assert changed == [], f"guarded files changed since w0: {changed}"
