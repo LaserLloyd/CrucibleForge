@@ -2637,6 +2637,8 @@ def disclosure_problems(cfg: dict | None, labels: list[str]) -> dict[str, list[s
             ptype = _p.type if _p.is_hosted else "local"
         except Exception:  # noqa: BLE001 — an unresolvable provider: treat as hosted (fail closed)
             ptype = None
+        if not disclosure.is_hosted(ptype):
+            continue        # publish_refusal never refuses a local row: no need to load and filter its rows
         bad = [str(r.get("case_id")) for r in report.board_filter(label, cfg) or []
                if disclosure.publish_refusal(r, ptype)]
         if bad:
@@ -2660,6 +2662,12 @@ def check_stale(args, cfg) -> int:
         if len(stale) > 50:
             print(f"  ... {len(stale) - 50} more")
     return 1 if any_stale else 0
+
+
+def _cmd_board(args, cfg):
+    """``board add|rescore|render|status`` (boardcli.py): the board table."""
+    from .boardcli import cmd_board
+    return cmd_board(args, cfg)
 
 
 def cmd_report(args, cfg, full_board: bool = False):
@@ -5391,6 +5399,8 @@ def main(argv=None):
                           help="STAGED board only (never --public, never the site / HF paths): show "
                                "claude_code (subscription CLI) rows as unranked validation rows marked "
                                "'not for publication'; without it they are refused")
+    from .boardcli import add_parser as _board_parser
+    _board_parser(sub)
     p_cmp = sub.add_parser("compare", help="head-to-head: paired bootstrap difference of the "
                                            "headline scores of two models (no model is called)")
     p_cmp.add_argument("a")
@@ -5828,7 +5838,8 @@ def main(argv=None):
                "judge-shards": cmd_judge_shards, "budget": cmd_budget, "gen": cmd_gen,
                "scratch-init": cmd_scratch_init, "registry-check": cmd_registry_check,
                "digest": cmd_digest, "quarantine": cmd_quarantine,
-               "rejudge-reasoning": cmd_rejudge_reasoning, "forfeit": cmd_forfeit}[args.cmd]
+               "rejudge-reasoning": cmd_rejudge_reasoning, "forfeit": cmd_forfeit,
+               "board": _cmd_board}[args.cmd]
     # WP-BENCH FIX-6: `run`/`all` are the two commands that do real benched
     # work end to end, so they are the ones tracked by the fleet-wide
     # runs/<id>/{report.md,meta.json} contract. This wraps the dispatch

@@ -31,6 +31,9 @@ models.yaml.bak*
 # categories"). scripts/scrub_check.py refuses these paths even if forced in.
 cases/private/
 profiles/private/
+# the same two as symlinks (a worktree may link them to another checkout's private dirs)
+cases/private
+profiles/private
 profiles/*.private.yaml
 # operator batch/campaign launchers (rig model lists, home paths)
 scripts/bench-*-batch.sh

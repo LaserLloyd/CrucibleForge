@@ -26,7 +26,7 @@ flowchart TD
     A --> A1["config --init, status,<br/>models discover, models add,<br/>import-openclaw"]
     B --> B1["conform, all, run, judge,<br/>recover, escalate"]
     C --> C1["bench-all"]
-    D --> D1["report, compare, calibrate,<br/>pack list, pairwise, reverify-quotes"]
+    D --> D1["report, board, compare, calibrate,<br/>pack list, pairwise, reverify-quotes"]
     E --> E1["cases list, cases verify,<br/>pack new, pack verify"]
 ```
 
@@ -105,6 +105,10 @@ leak, 4 the server is busy, 5 the server is unreachable.
 | `budget [--profile P] [--case ID]` | The author's home time-budget check (see [BUDGET.md](BUDGET.md)); exit 1 over the limit. |
 | `spend status` | The spend ledger against the cap. |
 | `report --public [--out DIR]` | Build the public board: private categories left out, every file leak-checked. Rows judged by a model other than the profile's local judge need `--allow-other-judge`. |
+| `board add --changed [--public] [--profile P]` | Store a record for each board model that has none or whose rows, meta, judge or reader store, forfeits or config entry changed (`board add <label>...` names models; `--all` does every one). Runs the full report's code for those models only. |
+| `board render [--public] [--profile P] [--out DIR]` | Build the board from the records alone: the same files as `report` (or `report --public`), apart from the render time; everything that compares models is recomputed. Exit 7 a record no longer matches its inputs (`board add <label>` recomputes it), 8 a board model has no record. |
+| `board status [--public] [--profile P] [--json]` | Every record, its engine commit and what changed; exit 1 when a model has no record or a changed one. |
+| `board rescore --all [--public] [--profile P]` | Recompute every record on purpose (after an engine change). |
 | `compare <a> <b>` | Paired bootstrap difference of two models' headline scores. Calls no model. |
 | `calibrate [--reference <label>]` | Flag sub-scores the reference model aces (too easy) and sub-scores a model maxed (needs a new pack). Reads the board only. |
 | `pack list [--json] [--no-board] [--recompute]` | Every pack per part, its questions, planner time estimate, and the models that maxed the part. |

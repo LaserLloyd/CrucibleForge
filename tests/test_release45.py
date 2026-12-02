@@ -166,9 +166,10 @@ def test_full_run_then_resume_does_nothing(two, monkeypatch):
     assert rc == 0 and sim2.cmds == []                              # every step current: nothing runs
 
 
-def test_marker_goes_stale_when_the_tree_changes(two, monkeypatch):
+def test_marker_goes_stale_when_the_scoring_sources_change(two, monkeypatch):
     go(two, monkeypatch, [])
-    monkeypatch.setattr(R, "tree_sha", lambda: "someotherco")
+    from crucibleforge import digestcache
+    monkeypatch.setattr(digestcache, "scoring_fingerprint", lambda: "another-engine")
     rc, sim = go(two, monkeypatch, ["--only", "d"], sim=Sim(monkeypatch))
     assert rc == 0 and any("report" in c for c in sim.cmds)
 

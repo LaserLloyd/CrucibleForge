@@ -180,8 +180,14 @@ A model with several folders shows the mean of its runs on the board, and its ra
 steps c-*, and the second-reader steps b-c1, b-c6, b-classing, b-chat, b-packs kept from earlier builds) run only
 when `--only` names them in full; no hosted reader is ever picked.
 
-Each finished step writes `<folder>/.release45/<step>.json` (the tree's commit and the step's inputs) and is skipped on
-the next run while both are current; `--force a,b` re-runs the named steps anyway (an unknown name stops with exit 2).
+Each finished step writes `<folder>/.release45/<step>.json` with a hash of its inputs (the content of the folder's
+stored rows, reader, judge and forfeit files, or every folder's for a board step; the scoring sources: engine package,
+cases, archive, profiles, code bank, calibration, scripts, uv.lock; the folder's own model entry with its provider and
+the judge block; the options that reach the step; the extra files a step reads, such as the folders' `marks45.json` for
+c-assemble or the board's `public/report.json` and `judge45/run_judge.json` for e-board). The hash is taken before the
+step runs, so a file changed meanwhile runs the step again; only the steps that write their own inputs (a-fix,
+a-everyday, b-judge, b-classing, b-chat, b-packs) keep the hash taken after. The step is skipped on the next run while that hash is current (a commit
+that touches none of them, such as docs or tests, re-runs nothing; a marker written before 4.5.1 re-runs once); `--force a,b` re-runs the named steps anyway (an unknown name stops with exit 2).
 `--only` runs one step or one letter. Before and after each generating step every stored row line is hashed and must
 still be there (exit 4 otherwise). The run refuses to start while the file named by `CF_MAINTENANCE_MARKER` exists
 (exit 5). Everything is logged to `<folder>/release45.log`. Exit codes: 0 done, 2 input missing, 3 a step failed, 4 a
@@ -193,6 +199,36 @@ Set `CRUCIBLEFORGE_CONFIG=<the models yaml the runs used>` and export the enviro
 server key, if it has one). The driver checks this before it starts and stops with exit 2 and one line when
 `CRUCIBLEFORGE_CONFIG` is unset, or when a selected step would call a hosted model under test (the generating steps)
 whose key is missing; it never prints a key. The default steps call no hosted model. `--dry-run` skips the check.
+
+#### The board table (`crucibleforge board`)
+
+A full `report` scores and resamples every model on the board each time. The board table keeps each model's finished
+part once, so adding a model costs that model alone and the board is put together in seconds:
+
+```bash
+crucibleforge --results <board> board add --changed --public     # models with no record, or whose files changed
+crucibleforge --results <board> board render --public            # writes public/ as report --public does
+crucibleforge --results <board> board add --changed --profile bench45
+crucibleforge --results <board> board render --profile bench45   # the private board report, as report --profile
+crucibleforge --results <board> board status [--public] [--json] # every record, its stamp, what changed
+crucibleforge --results <board> board rescore --all [--public]   # recompute every record (deliberate)
+```
+
+Records live in `<board>/board-table/<audience>/<label>.json.gz` and travel with the results. `add` runs the full
+report's own code for the named models and stores, per model, its state after the per-model scoring and the result of
+every step that reads its rows (bootstraps, run noise, segment scorers, packs, timing), each under a key over that
+step's other inputs. `render` runs the same report code from the records: everything that compares models (rank, rank
+interval, ties, "clearly better", separation, board medians, the pooled run-to-run spread from `precision45.json`) is
+computed afresh, and no stored row is read. A step whose other inputs differ from the record's (a changed mark result,
+the model's config entry, another profile) stops the render with exit 7 and names the model; `board add <label>`
+recomputes it. A board model with no record stops it with exit 8. `status` exits 1 when a model has no record or its
+rows, meta, judge or reader store, forfeits or config entry changed (re-judged, forfeited, re-run). A record made by
+other scoring sources (a later engine commit) is listed, never recomputed by itself: it is the record of what the model
+scored when it was tested. The full `report` stays the audit path; on the same inputs both give the same files apart
+from the render time. `uv run python scripts/board_check.py --results <board> [--public] [--profile P]` proves it
+for a board: it copies the results to a scratch directory, runs `board add --changed`, `board render` and a full
+`report` there, and exits 0 when the files are identical apart from the render time, 1 with the differing field
+paths and lines. It scores every model, so run it on a schedule rather than with every render.
 
 ### Operator notes
 

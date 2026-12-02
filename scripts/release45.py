@@ -51,7 +51,7 @@ Steps, in order (``--only`` takes a step name or its letter a-e)::
                   replicate runs (own, else pooled), labelled
   e-accuracy      each model's accuracy range per score, printed from the board's report.json
 
-``--force STEP[,STEP]`` re-runs those steps even when they are "done at this commit".
+``--force STEP[,STEP]`` re-runs those steps even when their inputs are unchanged.
 
 A hosted pack reader that would be called needs ``--pack-cap-usd`` (exit 2 otherwise, before any call); the cap is
 PER FOLDER (each folder's agree call gets the full amount, so N hosted folders may spend N x the cap). b-packs is
@@ -63,8 +63,13 @@ reader would be called without it; a folder whose pack units are all read needs 
 Readers are never picked here: a reader is used only when the profile names it and a stored C1 pass admits it (or
 ``--classing-readers`` names it for C1). With none, the step stops with a message and exit 2.
 
-Safe to run unattended (no TTY, no prompt). Resumable: a step writes ``<folder>/.release45/<step>.json`` with the
-tree's commit and the folder's inputs, and is skipped while both are current. Refuses to start (exit 5) while the
+Safe to run unattended (no TTY, no prompt). Resumable: a step writes ``<folder>/.release45/<step>.json`` with a hash
+of its inputs (``inputs``, :meth:`Release.inputs_for`) and is skipped while that hash is current: the content of the
+folder's stored inputs (every folder's, for a board step), the scoring sources (``digestcache.scoring_fingerprint``:
+the engine package, cases, archive, profiles, code bank, calibration, scripts, uv.lock), the folder's own model entry
+in the config with its provider and the judge block, and the options that reach the step's commands. A commit that
+changes none of those (docs, tests) leaves every step current. A marker without ``inputs`` (written before 4.5.1) is
+never current. ``commit`` in a marker is the tree's commit when it was written, for the record only. Refuses to start (exit 5) while the
 file named by ``CF_MAINTENANCE_MARKER`` exists. Never deletes or rewrites a stored row: before and after each step that
 generates, every pre-existing row line of every folder is hashed and must still be there (exit 4 otherwise). Spend
 caps (``CF_SPEND_RUN_CAP_USD``, ``CF_SPEND_CAP_USD``, ``CF_SPEND_LEDGER``) pass through to every call. Logs:
@@ -93,6 +98,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -172,14 +178,91 @@ def row_hashes(folder: Path) -> collections.Counter:
     return c
 
 
+#: a folder's stored inputs: the rows, the reader and judge stores, the declared forfeits (the step marker's
+#: ``signature`` list). REPORT_PATTERNS adds what a folder report (d-report) was measured to read besides them (an
+#: audit hook around ``crucibleforge report`` on a real folder: the mark results, anchors, assistant marks,
+#: conformance record, the judge-of-record file and a public report left in the folder). Only d-report keys on
+#: those: the mark steps spread their results into the folders' marks45.json after the per-folder steps ran.
+SIG_PATTERNS = ("transcripts_*.jsonl", "meta_*.json", "readers45/*.jsonl", "readers45/nsfwpacks45/*.jsonl",
+                "agree/*.jsonl", "judge45/*.jsonl", "judge45/check.json", "forfeits.json")
+REPORT_PATTERNS = SIG_PATTERNS + ("marks45.json", "anchors45.json", "assistant_marks.json", "conformance/*.json",
+                                 "judge45/run_judge.json", "public/report.json")
+#: bump when what goes into a marker's ``inputs`` changes (every marker then runs once more)
+INPUTS_RECIPE = 2
+#: steps that write their own inputs (rows, reader or judge records): their marker holds the inputs as they are after
+#: the step. Every other step's marker holds the inputs hashed BEFORE it ran, so a file changed while it ran leaves
+#: the step not current on the next release.
+SELF_WRITING = GENERATING + ("b-judge", "b-classing", "b-chat", "b-packs")
+
+
 def signature(folder: Path) -> str:
-    """What a step's result depends on in this folder: the stored rows and the reader stores (name + size)."""
+    """The stored inputs by name and size (kept in the marker for the record; currency is :func:`content_digest`)."""
     h = hashlib.sha256()
-    for pat in ("transcripts_*.jsonl", "meta_*.json", "readers45/*.jsonl", "readers45/nsfwpacks45/*.jsonl",
-                "agree/*.jsonl", "judge45/*.jsonl", "judge45/check.json", "forfeits.json"):
+    for pat in SIG_PATTERNS:
         for f in sorted(folder.glob(pat)):
             h.update(f"{f.relative_to(folder)}:{f.stat().st_size}\n".encode())
     return h.hexdigest()[:16]
+
+
+_SHA_MEMO: dict = {}                 # (path, inode, size, mtime_ns, ctime_ns) -> sha256: each file hashed once per run
+_SHA_LOCK = threading.Lock()
+
+
+def _sha_file(p: Path) -> str:
+    st = os.stat(p)
+    k = (os.path.abspath(p), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    with _SHA_LOCK:
+        got = _SHA_MEMO.get(k)
+    if got is not None:
+        return got
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    with _SHA_LOCK:
+        _SHA_MEMO[k] = h.hexdigest()
+    return _SHA_MEMO[k]
+
+
+def content_digest(folder: Path, patterns: tuple = SIG_PATTERNS) -> str:
+    """The folder's stored inputs (``patterns``) by relative name and content: one byte changed at the same size is
+    a different digest; the folder's location is not part of it."""
+    h = hashlib.sha256()
+    seen = set()
+    for pat in patterns:
+        for f in sorted(folder.glob(pat)):
+            if f in seen or not f.is_file():
+                continue
+            seen.add(f)
+            h.update(f"{f.relative_to(folder).as_posix()}\0{_sha_file(f)}\n".encode())
+    return h.hexdigest()
+
+
+def config_view(cfg: dict, labels, judge_ids=(), reference=None) -> dict:
+    """The part of the models config the steps of these labels read: every top-level key other than ``models`` and
+    ``providers`` (defaults, judge), the model entries the reports look up, and the provider entries those and the
+    judge block name. Measured with a recording mapping around the config of a folder report: it reads its own entry
+    (by name), the judge's registry entry (by model id) and the reference's, and of every other entry only the name,
+    the model id and ``supersedes`` (an entry that names a successor adds an "older version" note). So the entries
+    kept are: named by a label, whose model id is a label or a judge model id, the reference, and any entry with a
+    ``supersedes`` link. Another model's entry (a model queued, a settings record stamped) is not in it."""
+    if not isinstance(cfg, dict):
+        return {}
+    labels, ids = set(labels), {str(x) for x in judge_ids if x}
+    out = {k: v for k, v in cfg.items() if k not in ("models", "providers")}
+    ms = cfg.get("models")
+    keep = [m for m in ms if isinstance(m, dict) and (
+        m.get("name") in labels or m.get("model_id") in labels or str(m.get("model_id")) in ids
+        or (reference and m.get("name") == reference) or m.get("supersedes"))] if isinstance(ms, list) else []
+    out["models"] = keep                    # list order kept: a lookup takes the first match
+    names = {m.get("provider") for m in keep}
+    jb = cfg.get("judge")
+    for c in (jb.get("candidates") or []) if isinstance(jb, dict) else []:
+        if isinstance(c, dict):
+            names.add(c.get("provider"))
+    pv = cfg.get("providers")
+    out["providers"] = {k: v for k, v in pv.items() if k in names} if isinstance(pv, dict) else pv
+    return out
 
 
 def maintenance_marker() -> Path | None:
@@ -250,27 +333,140 @@ class Release:
     def marker(self, where: Path, step: str) -> Path:
         return where / MARKER_DIR / f"{step}.json"
 
+    # ---- what a marker is current against
+    def scoring_fp(self) -> str:
+        if getattr(self, "_sfp", None) is None:
+            from crucibleforge import digestcache
+            self._sfp = digestcache.scoring_fingerprint()
+        return self._sfp
+
+    def config(self) -> dict:
+        """The models config the steps resolve models from (CRUCIBLEFORGE_CONFIG), read once; {} without one."""
+        if getattr(self, "_cfg", None) is None:
+            import yaml
+            p = os.environ.get("CRUCIBLEFORGE_CONFIG", "").strip()
+            try:
+                self._cfg = (yaml.safe_load(Path(p).read_text(encoding="utf-8")) or {}) if p else {}
+            except (OSError, ValueError, yaml.YAMLError):
+                self._cfg = {"_unreadable": p}
+        return self._cfg
+
+    def judge_ids(self) -> list[str]:
+        """Model ids of the judge: the profile's judge and the config's judge candidates."""
+        ids = []
+        try:
+            ids.append((self.profile().get("judge") or {}).get("model_id"))
+        except Exception:  # noqa: BLE001 - no profile here: the config's candidates only
+            pass
+        jb = self.config().get("judge")
+        for c in (jb.get("candidates") or []) if isinstance(jb, dict) else []:
+            if isinstance(c, dict):
+                ids.append(c.get("model_id"))
+        return sorted({str(x) for x in ids if x})
+
+    def config_dir_fp(self) -> str | None:
+        """The engine resolves profiles and private cases next to the config file too: when that directory is not
+        this engine tree (whose files are in the scoring fingerprint), its profiles/ and cases/ are hashed here."""
+        if getattr(self, "_cdfp", False) is not False:
+            return self._cdfp
+        fp = None                                   # computed whole before it is kept: the reports run in threads
+        p = os.environ.get("CRUCIBLEFORGE_CONFIG", "").strip()
+        if p:
+            d = Path(p).resolve().parent
+            if d != ROOT.resolve():
+                from crucibleforge import digestcache
+                h = hashlib.sha256()
+                for sub in ("profiles", "cases"):
+                    digestcache._tree_into(h, d / sub, sub)
+                fp = h.hexdigest()
+        self._cdfp = fp
+        return fp
+
+    def step_options(self) -> dict:
+        """The options that reach the steps' commands and change what they compute."""
+        o = self.o
+        return {"profile": o.profile, "reference": getattr(o, "reference", None),
+                "no_chat_hosted": bool(getattr(o, "no_chat_hosted", False)),
+                "classing_readers": getattr(o, "classing_readers", None),
+                "nsfw_pack_willing": getattr(o, "nsfw_pack_willing", None),
+                "accept_sanity": sorted(getattr(o, "accept_sanity", None) or []),
+                "audience": "private"}        # no step renders the public words (that is report --public, apart)
+
+    def extra_inputs(self, step: str, where: Path) -> list[tuple[str, Path]]:
+        """Files a step reads besides its folders' stored inputs, as (name in the hash, path)."""
+        b = self.board
+        out = {"e-resolution": [(f"{f.name}/report.json", f / "report.json") for f in self.folders],
+               "e-board": [(n, b / n) for n in ("precision45.json", "marks45.json", "judge_marks.json",
+                                                 "judge45/run_judge.json", "public/report.json")],
+               "e-accuracy": [("report.json", b / "report.json")]}.get(step, [])
+        if step in ("b-classing", "b-chat", "b-packs"):
+            out.append(("board/marks45.json", b / "marks45.json"))
+            if getattr(self.o, "admission", None):
+                out.append(("admission", Path(self.o.admission)))
+        return out
+
+    def inputs_for(self, step: str, where: Path) -> str:
+        """The hash a step's marker must hold to be current (module docstring): content, not the commit."""
+        if where == self.board:
+            srcs = [*self.folders, *self.anchors, *getattr(self, "assistant_runs", [])]
+            files = [[f.name, content_digest(f)] for f in srcs]
+            if step == "c-assemble":                      # the folders' mark results are copied to the board too
+                files += [[f.name + "/marks45.json", content_digest(f, ("marks45.json",))] for f in self.folders]
+            labels = []
+            for f in srcs:
+                try:
+                    labels.append(label_of(f))
+                except Stop:
+                    pass
+        else:
+            files = [[".", content_digest(where, REPORT_PATTERNS if step == "d-report" else SIG_PATTERNS)]]
+            try:
+                labels = [label_of(where)]
+            except Stop:
+                labels = []
+        for name, p in self.extra_inputs(step, where):
+            try:
+                files.append([name, _sha_file(p)])
+            except OSError:
+                files.append([name, None])
+        blob = json.dumps({"recipe": INPUTS_RECIPE, "step": step, "engine": self.scoring_fp(),
+                           "options": self.step_options(),
+                           "config": config_view(self.config(), labels, self.judge_ids(),
+                                                 getattr(self.o, "reference", None)),
+                           "config_dir": self.config_dir_fp(), "files": files}, sort_keys=True, default=str)
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
     def forced(self, step: str) -> bool:
         return step in (getattr(self, "force", None) or ())
 
     def is_current(self, where: Path, step: str, sig: str) -> bool:
         if self.forced(step):
-            return False                                  # --force: run it again even when done at this commit
+            return False                                  # --force: run it again even when its inputs are unchanged
         try:
             m = json.loads(self.marker(where, step).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
-        return (m.get("commit") == self.commit and m.get("signature") == sig and m.get("ok") is True
+        # current = same inputs by content (an old marker has no ``inputs``: not current); ``sig`` is the record's
+        return (bool(m.get("inputs")) and m.get("inputs") == self.inputs_for(step, where) and m.get("ok") is True
                 and not m.get("pending"))          # done-with-pending is tried again every release
 
+    def inputs_before(self, step: str, where: Path) -> str | None:
+        """The inputs hash to keep for a step about to run (None: a step that writes its own inputs, hashed after)."""
+        return None if step in SELF_WRITING or self.dry else self.inputs_for(step, where)
+
     def mark_done(self, where: Path, step: str, sig: str, rc: int = 0, note: str = "",
-                  pending: dict | None = None) -> None:
+                  pending: dict | None = None, inputs: str | None = None) -> None:
         if self.dry:
             return
+        now = self.inputs_for(step, where)
+        if inputs is not None and inputs != now:
+            self.log(where, f"INPUTS CHANGED while {step} ran: it runs again on the next release")
+        inputs = inputs if inputs is not None else now
         p = self.marker(where, step)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + f".tmp{os.getpid()}")
-        tmp.write_text(json.dumps({"step": step, "commit": self.commit, "signature": sig, "ok": True, "rc": rc,
+        tmp.write_text(json.dumps({"step": step, "inputs": inputs, "commit": self.commit,
+                                   "engine": self.scoring_fp()[:16], "signature": sig, "ok": True, "rc": rc,
                                    "note": note, "pending": pending or {},
                                    "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, indent=1),
                        encoding="utf-8")
@@ -310,7 +506,7 @@ class Release:
             for where in self.wheres(st):
                 sig = self.sig_for(st, where)
                 cur = self.is_current(where, st, sig)
-                items.append((st, where, ("skip (done at this commit): " if cur else "") + self.describe(st, where)))
+                items.append((st, where, ("skip (inputs unchanged): " if cur else "") + self.describe(st, where)))
         return items
 
     def sig_for(self, step: str, where: Path) -> str:
@@ -403,7 +599,8 @@ class Release:
         return [s for s in STEPS if s in want]
 
     def print_plan(self) -> None:
-        self.say(f"release45 plan (tree {self.commit}); {len(self.folders)} folder(s), board {self.board}")
+        self.say(f"release45 plan (tree {self.commit}, scoring sources {self.scoring_fp()[:12]}); "
+                 f"{len(self.folders)} folder(s), board {self.board}")
         if self.anchors:
             self.say(f"  validation anchors (marks only, never ranked): {', '.join(f.name for f in self.anchors)}")
         if self.assistant_runs:
@@ -507,6 +704,7 @@ class Release:
             self.step = st
             self._pending = None
             before = {f: row_hashes(f) for f in self.folders} if st in GENERATING else None
+            pre = self.inputs_before(st, where)
             getattr(self, "step_" + st.replace("-", "_"))(where)
             if before is not None:
                 for f, b in before.items():
@@ -517,7 +715,7 @@ class Release:
                         raise Stop(f"{f.name}: a stored row line is missing or changed after {st} "
                                    f"({len(lost)} line(s) in {lost[0][0]}); nothing else was run", 4)
             pend = self._pending
-            self.mark_done(where, st, self.sig_for(st, where), pending=pend)
+            self.mark_done(where, st, self.sig_for(st, where), pending=pend, inputs=pre)
             if pend:
                 for lab, why in pend.items():
                     self.say(f"  {where.name}: {lab}: {why}")
@@ -539,8 +737,9 @@ class Release:
         def one(where: Path) -> None:
             self.say(f"[{st}] {where.name}: start")
             self.log(where, f"START {st} commit={self.commit}")
+            pre = self.inputs_before(st, where)
             self.step_d_report(where)
-            self.mark_done(where, st, self.sig_for(st, where))
+            self.mark_done(where, st, self.sig_for(st, where), inputs=pre)
             self.log(where, f"DONE {st}")
 
         errors = []
@@ -891,8 +1090,8 @@ class Release:
     def assemble_marks(self) -> None:
         """Review A F6/F7: the board carries the folders' mark results (``marks45.json``), so a check that FAILED in
         the folders shows as failed on the board, not as "cannot be tested yet". A block is copied when every folder
-        that holds it holds the same result; a block the folders disagree on is not copied (logged): the board then
-        says the check was not applied rather than picking one folder's verdict. Blocks only the board writes (the
+        that holds it holds the same result; a block the folders disagree on is taken off the board (logged): the board
+        then says the check was not applied rather than picking one folder's verdict or keeping an older one. Blocks only the board writes (the
         c-* steps) are kept when the folders do not hold them."""
         blocks: dict[str, list] = {}
         for f in self.folders:
@@ -918,7 +1117,8 @@ class Release:
             if all(v == vs[0] for v in vs[1:]):
                 cur[k] = vs[0]
             else:
-                self.log(self.board, f"ASSEMBLE marks: the folders disagree on block {k!r}; not copied")
+                cur.pop(k, None)
+                self.log(self.board, f"ASSEMBLE marks: the folders disagree on block {k!r}; not on the board")
         tmp = p.with_name(p.name + f".tmp{os.getpid()}")
         tmp.write_text(json.dumps(cur, indent=1, default=list), encoding="utf-8")
         os.replace(tmp, p)
@@ -1151,7 +1351,7 @@ def parse(argv=None) -> argparse.Namespace:
     ap.add_argument("--folders", nargs="+", required=True)
     ap.add_argument("--board", default=None)
     ap.add_argument("--only", default=None, help="a step name or letter a-e (comma list)")
-    ap.add_argument("--force", default=None, help="comma list of steps to re-run even when done at this commit")
+    ap.add_argument("--force", default=None, help="comma list of steps to re-run even when their inputs are unchanged")
     ap.add_argument("--report-jobs", type=int, default=REPORT_JOBS,
                     help=f"folder reports rendered at the same time (default {REPORT_JOBS})")
     ap.add_argument("--dry-run", action="store_true")

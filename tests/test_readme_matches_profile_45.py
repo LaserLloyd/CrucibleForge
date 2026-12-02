@@ -117,8 +117,7 @@ def _verb_flags(verb: str) -> set[str]:
     if verb == "gui":     # its help lists `token` without the {show,rotate} braces
         out |= _flags_in(_help("gui", "token", "rotate")) | _flags_in(_help("gui", "token", "show"))
     for kid in _children(_help(verb)):
-        if kid in _verbs():
-            continue
+        # a sub-command may share its name with a top-level verb (board status, status): its help is its own
         try:
             out |= _flags_in(_help(verb, kid))
             for k2 in _children(_help(verb, kid)):

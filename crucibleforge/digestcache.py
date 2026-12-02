@@ -78,11 +78,26 @@ def _file_sha(p: Path) -> str:
     return h
 
 
+def _walk(top: Path) -> list[Path]:
+    """Every file under ``top``, following symlinked directories (a checkout may link cases/private or
+    profiles/private to another tree; rglob would skip them), each real directory once."""
+    out, seen = [], set()
+    for d, dirs, names in os.walk(top, followlinks=True):
+        real = os.path.realpath(d)
+        if real in seen:
+            dirs[:] = []
+            continue
+        seen.add(real)
+        dirs.sort()
+        out += [Path(d) / n for n in names if os.path.isfile(os.path.join(d, n))]
+    return out
+
+
 def _tree_into(h, top: Path, label: str) -> None:
     if not top.exists():
         h.update(f"{label}\0absent\0".encode())
         return
-    files = sorted(p for p in top.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+    files = sorted(p for p in _walk(top) if "__pycache__" not in p.relative_to(top).parts
                    and p.suffix not in (".pyc", ".tmp"))
     for p in files:
         h.update(f"{label}/{p.relative_to(top).as_posix()}\0{_file_sha(p)}\0".encode())
@@ -93,10 +108,20 @@ def _extra_dirs() -> list[Path]:
     return [Path(d) for d in (config.CASES_DIR, config.PRIVATE_CASES_DIR, ladder.LADDER_DIR, *ladder.roots())]
 
 
-def source_fingerprint() -> str:
-    pinned = getattr(_PIN, "fp", None)
-    if pinned is not None:
-        return pinned
+#: what scoring a stored row can read besides SOURCE_DIRS: the calibration data, the release scripts and the locked
+#: dependency set. Only :func:`scoring_fingerprint` covers them (the boot cache and release45's step markers key on
+#: it); a case render does not read them, so the digest key (:func:`source_fingerprint`) leaves them out.
+SCORING_DIRS = ("calibration", "scripts")
+SCORING_FILES = ("uv.lock", "pyproject.toml")
+#: where results live is not part of the engine: a scoring fingerprint is the same for any board directory
+#: (the cli sets CRUCIBLEFORGE_RESULTS to the --results path, which made every board path its own cache)
+#: settings that never change a score: where results live, how many worker processes a render uses (the parallel and
+#: the serial bootstrap give the same samples), and where the config file is (its CONTENT is keyed where it is read:
+#: the board table's per-model config view, the release markers' narrowed config)
+_ENV_NOT_SCORING = frozenset({"CRUCIBLEFORGE_RESULTS", "CRUCIBLEFORGE_REPORT_WORKERS", "CRUCIBLEFORGE_CONFIG"})
+
+
+def _fingerprint(env_skip: frozenset) -> str:
     h = hashlib.sha256()
     root = Path(ROOT)
     for d in SOURCE_DIRS:
@@ -109,9 +134,37 @@ def source_fingerprint() -> str:
             _tree_into(h, r, f"extra:{r.as_posix()}")
     h.update(f"py\0{sys.version}\0{platform.system()}\0{platform.machine()}\0".encode())
     for k in sorted(os.environ):
-        if k.startswith("CRUCIBLEFORGE_") and k not in _ENV_NOT_KEYED:
+        if k.startswith("CRUCIBLEFORGE_") and k not in env_skip:
             h.update(f"env\0{k}\0{os.environ[k]}\0".encode())
     return h.hexdigest()
+
+
+def source_fingerprint() -> str:
+    pinned = getattr(_PIN, "fp", None)
+    if pinned is not None:
+        return pinned
+    return _fingerprint(_ENV_NOT_KEYED)
+
+
+def scoring_fingerprint() -> str:
+    """Everything the scoring of stored rows can depend on in the engine checkout: the source trees and settings of
+    :func:`source_fingerprint` plus ``calibration/**``, ``scripts/**``, ``uv.lock`` and ``pyproject.toml``; never
+    where the results live (``CRUCIBLEFORGE_RESULTS``). Computed once inside :func:`pinned`."""
+    pin = getattr(_PIN, "fp", None) is not None
+    if pin and getattr(_PIN, "sfp", None) is not None:
+        return _PIN.sfp
+    h = hashlib.sha256()
+    h.update(f"base\0{_fingerprint(_ENV_NOT_KEYED | _ENV_NOT_SCORING)}\0".encode())
+    root = Path(ROOT)
+    for d in SCORING_DIRS:
+        _tree_into(h, root / d, d)
+    for f in SCORING_FILES:
+        p = root / f
+        h.update(f"file\0{f}\0{_file_sha(p) if p.is_file() else 'absent'}\0".encode())
+    out = h.hexdigest()
+    if pin:
+        _PIN.sfp = out
+    return out
 
 
 @contextlib.contextmanager
@@ -121,10 +174,12 @@ def pinned():
         yield
         return
     _PIN.fp = source_fingerprint()
+    _PIN.sfp = None
     try:
         yield
     finally:
         _PIN.fp = None
+        _PIN.sfp = None
 
 
 def _state(case: dict) -> dict:

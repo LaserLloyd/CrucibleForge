@@ -25,6 +25,17 @@ No test question, calibration, weight or mark changed and no grader or scorer st
   counted as 0: <case>, the judge could not grade the answer after a second pass". Records written before carry no
   kind and are read as `no_answer`.
 
+- **Board table.** `crucibleforge board add|render|status|rescore` keeps each model's finished part of the board in
+  `<results>/board-table/<audience>/<label>.json.gz`, so adding a model scores that model alone and the board is
+  put together from the records in seconds instead of rescoring every model. `render` writes the same files as
+  `report` (or `report --public`) apart from the render time: rank, ties, "clearly better", board medians and the
+  pooled run-to-run spread are recomputed from the records, and a record whose inputs changed stops the render
+  (exit 7) instead of showing an old number. `board status` lists what changed; nothing is recomputed by itself.
+  The full `report` stays the audit path; `scripts/board_check.py` compares the two on a scratch copy of a results
+  directory (exit 0 identical, 1 different, with the field paths). No score changes. The scoring fingerprint no
+  longer keys `CRUCIBLEFORGE_REPORT_WORKERS` or `CRUCIBLEFORGE_CONFIG` (the worker count and where the config file
+  is never change a score; the config's content is keyed where it is read).
+
 ## 4.5.1 - 2026-11-26
 
 4.5.1 makes MakoBench something you can run with one command, counts the bonus pack points in the score again, and

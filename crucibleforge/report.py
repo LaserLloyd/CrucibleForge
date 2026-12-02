@@ -67,6 +67,24 @@ _SCOPE: contextvars.ContextVar = contextvars.ContextVar("crucibleforge_report_sc
 #: set for the length of a PUBLIC render (generate(public=True)): texts that would otherwise name an internal
 #: id (a Lockout rung "LK04") say it in plain words instead. The operator's own board keeps the ids.
 _PUBLIC_WORDS: contextvars.ContextVar = contextvars.ContextVar("crucibleforge_public_words", default=False)
+#: the board table (boardtable.Session) while ``board add`` records or ``board render`` replays a render; None for
+#: every other render. The per-model work and each step that reads a model's rows go through it (_tcall).
+_TABLE: contextvars.ContextVar = contextvars.ContextVar("crucibleforge_board_table", default=None)
+
+
+def _tcall(label: str, step: str, parts, fn):
+    """``fn()``: a step that reads ``label``'s stored rows. Under the board table the result is recorded (``board
+    add``) or handed back from the model's record (``board render``) under the key of ``parts``, the step's other
+    inputs; a differing key stops the render (boardtable.TableStale)."""
+    t = _TABLE.get()
+    if t is None:
+        return fn()
+    return t.call(label, step, parts, fn)
+
+
+def _table_replay() -> bool:
+    t = _TABLE.get()
+    return t is not None and t.replay
 
 
 @contextlib.contextmanager
@@ -5618,13 +5636,38 @@ def model_boots(labels: list[str], inputs: dict, cfg: dict | None,
     # the judge term only: the run-to-run file is on the board's scale and never enters the item bootstrap (its
     # old-tree excess inflated the item-sampling figure and the pack totals, review A F5)
     marks = judge_marks_result() if points_mode(prof) else None
-    for l in labels:
-        rows, meta, era = inputs[l]
-        pr = _h.model_precision(l, prof, marks, None) if marks else None
-        jobs.append(((tier_rows(prof, rows, era), l, cfg, meta, era, prof, sc, st, mults),
-                     {"two_level": hs["two_level"], **({"precision": pr} if pr else {})}))
-    results = _parallel_boots(jobs)
-    return dict(zip(labels, results))
+    return _table_boots("boot", [(l, inputs[l], cfg, prof, sc, st, mults,
+                                  {"two_level": hs["two_level"],
+                                   **({"precision": pr} if (pr := (_h.model_precision(l, prof, marks, None)
+                                                                   if marks else None)) else {})})
+                                 for l in labels])
+
+
+def _boot_key(l: str, inp: tuple, cfg, prof, sc, st, mults, kw) -> tuple:
+    """Everything a model's bootstrap job receives except its rows (its record's own), for the board table key."""
+    from .boardtable import cfg_view
+    return (l, cfg_view(cfg, l), inp[1], inp[2], prof, sc, st, mults, kw, _PUBLIC_WORDS.get())
+
+
+def _table_boots(step: str, specs: list) -> dict[str, dict]:
+    """headline.boot_model for each ``(label, (rows, meta, era), cfg, prof, sc, st, mults, kw)``, in parallel
+    (_parallel_boots), as {label: result}. Under the board table each result is recorded or handed back as step
+    ``step`` of the model's record; a replayed model's rows are never read."""
+    t = _TABLE.get()
+    out: dict = {}
+    todo = []
+    for spec in specs:
+        l = spec[0]
+        if t is not None and t.replay:
+            out[l] = t.call(l, step, _boot_key(*spec), None)
+        else:
+            todo.append(spec)
+    jobs = [((tier_rows(prof, inp[0], inp[2]), l, cfg, inp[1], inp[2], prof, sc, st, mults), kw)
+            for l, inp, cfg, prof, sc, st, mults, kw in todo]
+    res = _parallel_boots(jobs) if jobs else []
+    for spec, r in zip(todo, res):
+        out[spec[0]] = r if t is None else t.call(spec[0], step, _boot_key(*spec), lambda r=r: r)
+    return {spec[0]: out[spec[0]] for spec in specs}
 
 
 def repeat_noise45(labels: list[str], inputs: dict, cfg: dict | None, prof: dict) -> dict[str, dict]:
@@ -5642,6 +5685,11 @@ def repeat_noise45(labels: list[str], inputs: dict, cfg: dict | None, prof: dict
     rnd = _random.Random(f"{_h.SEED}:repeats45")
     ids = sorted({i for v in st.values() for i in v})
     mults = [{cid: [rnd.getrandbits(32)] for cid in ids} for _ in range(n)]
+    t = _TABLE.get()
+    keys = {l: _boot_key(l, inputs[l], cfg, prof, sc, st, mults, {"two_level": True}) for l in labels}
+    if t is not None and t.replay:
+        # board render: each model's run noise as its record holds it (computed from its rows by ``board add``)
+        return {l: t.call(l, "repeat_noise", keys[l], None) for l in labels}
     jobs = [((tier_rows(prof, inputs[l][0], inputs[l][2]), l, cfg, inputs[l][1], inputs[l][2], prof, sc, st, mults),
              {"two_level": True}) for l in labels]
     res = dict(zip(labels, _parallel_boots(jobs)))
@@ -5674,6 +5722,8 @@ def repeat_noise45(labels: list[str], inputs: dict, cfg: dict | None, prof: dict
                 sd[key] = (sum((x - m) ** 2 for x in vals) / (len(vals) - 1)) ** 0.5
         out[l] = {"sd": sd, "n": {k: v for k, v in nn.items() if "/" in k},
                   "n1": {k: v for k, v in n1.items() if "/" in k}}
+        if t is not None:
+            out[l] = t.call(l, "repeat_noise", keys[l], lambda v=out[l]: v)
     return out
 
 
@@ -5704,10 +5754,14 @@ def report_workers(n_jobs: int) -> int:
     return max(1, min(w, n_jobs))
 
 
-def _boot_job(i: int) -> dict:
+def _one_boot(a, kw):
     from . import headline as _h
-    a, kw = _BOOT_JOBS[i]
     return _h.boot_model(*a, **kw)
+
+
+def _boot_job(i: int) -> dict:
+    a, kw = _BOOT_JOBS[i]
+    return _one_boot(a, kw)
 
 
 def _parallel_boots(jobs: list) -> list[dict]:
@@ -5740,11 +5794,11 @@ def _parallel_boots(jobs: list) -> list[dict]:
             return out
         except Exception as e:  # noqa: BLE001 — never lose the board to the pool
             log.warning("report: parallel bootstrap failed (%s) — finishing serially", e)
-            return [o if o is not None else _h.boot_model(*a, **kw)
+            return [o if o is not None else _one_boot(a, kw)
                     for o, (a, kw) in zip(out, jobs)]
         finally:
             _BOOT_JOBS = None
-    return [_h.boot_model(*a, **kw) for a, kw in jobs]
+    return [_one_boot(a, kw) for a, kw in jobs]
 
 
 def _provisional(s: dict) -> bool:
@@ -5907,11 +5961,13 @@ def _chat_packs45(label: str, rows: list[dict] | None, model: dict, tb_chat: dic
     scores = {}
     if rows is not None:
         from . import rplong_mean as _rm
-        if _rm.judge_only(prof):
-            scores = _pk.judge_scores(rows, label=label)            # 11b: the judge alone
-        else:
+
+        def _scores():
+            if _rm.judge_only(prof):
+                return _pk.judge_scores(rows, label=label)            # 11b: the judge alone
             recs = list(_rm.load_store(results_dir(), label).values())
-            scores = _pk.scene_scores(rows, recs, label=label)
+            return _pk.scene_scores(rows, recs, label=label)
+        scores = _tcall(label, "chat_pack_scores", (prof,), _scores)
     code = {}
     for seg, part in _pk.PART_OF.items():
         sets = {x["n"]: x for x in (lad.get(part) or {}).get("sets") or []}
@@ -5941,12 +5997,16 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
     from . import fixrows45 as _fr
     from . import nsfwplus45 as _np
     rtr45 = run_to_run_result()          # the board's replicate runs (board scale), None in a folder report
+    from .boardtable import TableRows
     for l in labels:
-        rows = list((inputs or {}).get(l, ((),))[0] or [])
+        rows = (inputs or {}).get(l, ((),))[0] or []
+        if not isinstance(rows, TableRows):
+            rows = list(rows)
         if inputs is not None:
             # PLAN-451-LIMITS step 7: no silent loss: per segment, the rows that lost points and why (report only)
-            stats[l]["rplong45"] = _rplong45(l, rows, prof)
-            stats[l]["fix45"] = _fr.case_scores(rows, _fix_cases(prof))
+            stats[l]["rplong45"] = _tcall(l, "rplong45", (prof,), lambda: _rplong45(l, rows, prof))
+            stats[l]["fix45"] = _tcall(l, "fix45", (_fix_cases(prof),),
+                                       lambda: _fr.case_scores(rows, _fix_cases(prof)))
         marks = _s45.load_marks(results_dir())
         raw_tb = _s45.segment_table(stats[l], prof, None)       # before any mark holds a segment (marksinput45)
         raw_nums = None
@@ -5962,8 +6022,9 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
         elif inputs is None:
             stats[l]["nsfw_plus"] = {"state": "pending", "reason": "pending: stored rows not loaded", "numbers": None}
         else:
-            blk_ = _np.report_block(rows, l, results_dir(), prof,
-                                    model_id=((stats[l].get("meta") or {}).get("model_id")))
+            _mid = (stats[l].get("meta") or {}).get("model_id")
+            blk_ = _tcall(l, "nsfw_plus", (prof, _mid),
+                          lambda: _np.report_block(rows, l, results_dir(), prof, model_id=_mid))
             raw_nums = blk_.get("numbers")
             raw_nums = copy.deepcopy(raw_nums) if raw_nums else None
             stats[l]["nsfw_plus"] = _s45.nsfw_marks(blk_, marks)      # the scorer's own cut records
@@ -5973,16 +6034,18 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
             # standard share as printed (after the marks), points in the pack column only; absent = no pack rows
             try:
                 from . import nsfwpack45 as _npk
-                pb_ = _npk.report_block(_pack_rows_of(l), l, results_dir(), prof,
-                                        stats[l]["nsfw_plus"].get("numbers"))
+                _nums = stats[l]["nsfw_plus"].get("numbers")
+                pb_ = _tcall(l, "nsfw_packs", (prof, _nums),
+                             lambda: _npk.report_block(_pack_rows_of(l), l, results_dir(), prof, _nums))
             except Exception as e:                  # noqa: BLE001 -- a pack never breaks the standard numbers
                 pb_ = {"error": f"{type(e).__name__}: {e}", "board": None, "points": 0.0}
             if pb_ is not None:
                 stats[l]["nsfw_plus"]["packs45"] = pb_
         try:
             from . import marksinput45 as _mi
-            stats[l]["marks_input45"] = _mi.build(rows if inputs is not None else None, l, results_dir(), prof,
-                                                  raw_tb, raw_nums)
+            stats[l]["marks_input45"] = _tcall(
+                l, "marks_input", (prof, raw_tb, raw_nums, inputs is not None),
+                lambda: _mi.build(rows if inputs is not None else None, l, results_dir(), prof, raw_tb, raw_nums))
         except Exception as e:                      # noqa: BLE001 -- bookkeeping for the mark checks, never a score
             stats[l]["marks_input45"] = {"error": f"{type(e).__name__}: {e}"}
         if stats[l].get("nsfw_plus"):
@@ -6070,7 +6133,8 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
             _shares = {f"{sec}.{k}": (float(g["points"]) / float(g["max"]))
                        for sec in ("code", "chat") for k, g in ((tb.get(sec) or {}).get("segments") or {}).items()
                        if isinstance(g, dict) and g.get("points") is not None and g.get("max")}
-            stats[l]["losses"] = losses45(rows, _s45.tree(prof), _shares)
+            stats[l]["losses"] = _tcall(l, "losses", (_s45.tree(prof), _shares),
+                                        lambda: losses45(rows, _s45.tree(prof), _shares))
         # INTENT-45: each model's own accuracy range, beside every score (board cells and report.json): from its
         # replicate runs on the board's scale when the board has them (precision45.json), labelled with source and n.
         # The pack gates above keep reading ``acc_`` (this run's repeats, the stamped rule): no pack point moves here.
@@ -7287,7 +7351,8 @@ def _extras45(labels, stats, inputs, cfg, prof, hs, boots) -> None:
         s["ranked"], s["status"], s["pending_reasons"] = ranked, status, reasons
         s["tie_group"] = hl.get("rank") if ranked else None
         rows = inputs[l][0]
-        bm = _s45.bench_min(rows, hard_ids)
+        bm = _tcall(l, "bench_min", (sorted(hard_ids) if hard_ids else hard_ids,),
+                    lambda: _s45.bench_min(rows, hard_ids))
         wall = run_minutes(s.get("meta") or {})
         bm["wall_min"] = None if wall is None else round(wall, 1)
         s["bench_min"] = {"main": bm["main_min"], "hard": bm["hard_min"], "detail": bm}
@@ -7326,20 +7391,45 @@ def _extras45(labels, stats, inputs, cfg, prof, hs, boots) -> None:
         n = min(int(hs["resamples"]), int(hcfg.get("variance_resamples", 200)))
         case_m = _h.draws(st, n, hs["seed"] + 1, per_stratum=_h.per_stratum(prof))
         gen_m = _gen_draws(st, n, hs["seed"], per_stratum=_h.per_stratum(prof))
+        # every model's two variance bootstraps are independent jobs of the same function on the same inputs as the
+        # serial loop had: run them through _parallel_boots (workers); the results are the same
+        t = _TABLE.get()
+
+        def vkey(l):
+            return _boot_key(l, inputs[l], cfg, prof, sc, st, case_m, {"variance": gen_m})
+        want = [l for l in labels if stats[l].get("ranked")]
+        if t is not None and not t.replay:
+            # board add: every model that a later board may rank (being ranked here depends on the other rows)
+            want = [l for l in labels if stats[l].get("ranked")
+                    or not ((stats[l].get("era") or {}).get("old") or (stats[l].get("coverage") or {}).get("failed"))]
+        raw: dict = {}
+        if t is not None and t.replay:
+            raw = {l: t.call(l, "variance", vkey(l), None) for l in want}
+        else:
+            vjobs, where = [], {}
+            for l in want:
+                rows, meta, era = inputs[l]
+                by_t = tier_rows(prof, rows, era)
+                has_rep = any(len({r.get("repeat") for r in rr}) > 1
+                              for rr in _group_by_case(rows).values())
+                where[l] = (len(vjobs), has_rep)
+                vjobs.append(((by_t, l, cfg, meta, era, prof, sc, st, case_m), {"two_level": False}))
+                if has_rep:
+                    vjobs.append(((by_t, l, cfg, meta, era, prof, sc, st, gen_m), {"two_level": True}))
+            vres = _parallel_boots(vjobs) if vjobs else []
+            for l, (i, has_rep) in where.items():
+                rows = inputs[l][0]
+                cb = vres[i]
+                gb = vres[i + 1] if has_rep else None
+                judged = [r for r in rows if r.get("needs_judge")]
+                v = (_sd(cb["samples"]["overall"]), _sd(gb["samples"]["overall"]) if gb else None,
+                     has_rep, _s45.judge_sample_spread(judged))
+                raw[l] = v if t is None else t.call(l, "variance", vkey(l), lambda v=v: v)
         for l in labels:
-            if not stats[l].get("ranked"):
-                continue
-            rows, meta, era = inputs[l]
-            by_t = tier_rows(prof, rows, era)
-            cb = _h.boot_model(by_t, l, cfg, meta, era, prof, sc, st, case_m, two_level=False)
-            has_rep = any(len({r.get("repeat") for r in rr}) > 1
-                          for rr in _group_by_case(rows).values())
-            gb = (_h.boot_model(by_t, l, cfg, meta, era, prof, sc, st, gen_m, two_level=True)
-                  if has_rep else None)
-            judged = [r for r in rows if r.get("needs_judge")]
-            stats[l]["variance"] = _s45.variance_components(
-                _sd(cb["samples"]["overall"]), _sd(gb["samples"]["overall"]) if gb else None,
-                has_rep, _s45.judge_sample_spread(judged), hcfg.get("generation_sd_prior"))
+            if stats[l].get("ranked"):
+                c_sd, g_sd, has_rep, j_spread = raw[l]
+                stats[l]["variance"] = _s45.variance_components(c_sd, g_sd, has_rep, j_spread,
+                                                                hcfg.get("generation_sd_prior"))
 
 
 def _group_by_case(rows):
@@ -10912,6 +11002,108 @@ def held45(rows: list[dict], meta: dict | None, cfg: dict | None) -> list[str]:
     return out
 
 
+def board_labels() -> list[str]:
+    """Every model of the results folder: a stored transcript or a meta file (the full board's model list)."""
+    return sorted({p.stem.removeprefix("transcripts_") for p in results_dir().glob("transcripts_*.jsonl")}
+                  | {p.stem.removeprefix("meta_") for p in results_dir().glob("meta_*.json")})
+
+
+def _board_entry(label: str, cfg: dict | None) -> tuple[str, object]:
+    """One model's part of a board render, from its stored rows alone: ("row", (stats, rows, meta, era)), or
+    ("dropped", None) (no current run), ("skip", None) (never on this board), ("left_off", reason) (public board:
+    held rows). board_stats runs it for every model; the board table records it once per model (``board add``)."""
+    stats: dict = {}
+    rows, era = board_view(label, cfg)
+    meta = load_meta(label)
+    # public: a model with no public rows (only private ones) is not
+    # listed at all — an empty row would still say it was benchmarked
+    if not rows and (_hidden(cfg) or not _meta_counts(meta, cfg)):
+        return "dropped", None
+    if public_render(cfg) and claude_code_labels({label: {"meta": meta}}):
+        # 4.5 PUBOUT: a Claude Code (subscription CLI) validation row is never ranked or published.
+        # A public render leaves it out (it used to abort the whole render), and it is not counted
+        # among the "no current run" models either: a public reader has nothing to learn from it.
+        log.warning("%s: claude_code validation row — left off the public board", label)
+        return "skip", None
+    if meta.get("publishable") is False and (public_render(cfg) or _hidden(cfg)):
+        # an early-stopped (or otherwise unpublishable) run never reaches the public board
+        log.warning("%s: meta says publishable: false (%s) — left off the public board", label,
+                    _not_publishable_reason(meta))
+        return "dropped", None
+    held = held45(rows, meta, cfg) if not era["old"] else []
+    if held and public_render(cfg):
+        # stale or undisclosed rows never reach a public board: the model is left off with the reason named
+        why_off = "; ".join(held)
+        log.warning("%s: left off the public board (%s)", label, why_off)
+        return "left_off", why_off
+    if era["old"]:
+        # the meta file belongs to the in-progress re-run (its start,
+        # warnings, a "stopped" failure) — not to the old rows shown
+        meta = {k: meta[k] for k in ("model_label", "model_id", "device", "provider",
+                                     "provider_type", "price", "profile") if k in meta}
+    stats[label] = tier_model_stats(label, cfg, rows, meta, era)
+    oj45 = other_judge_ids(label, cfg, rows) if not era["old"] else []
+    if oj45:
+        # owner 2026-11-24: scored and ranked, marked with the judge that placed it (key absent otherwise, so an
+        # all-local board renders as before)
+        stats[label]["other_judge45"] = {"ids": oj45, "note": other_judge_text(oj45, cfg)}
+    moi = sum(1 for r in rows if r.get("finish_reason") == "model_output_invalid" or r.get("model_output_invalid"))
+    if moi:
+        # review E (2026-11-25): replies the server could not parse are scored misses; the row says how many
+        stats[label]["model_output_invalid"] = moi
+    cov = stats[label].get("coverage") or {}
+    stats[label]["provisional"] = bool(cov.get("provisional"))
+    stats[label]["provisional_reason"] = cov.get("provisional_reason")
+    _packs_pending_provisional(stats[label], cfg)
+    if meta.get("publishable") is False:
+        # staged / local boards show the row, flagged: never a silent, normal-looking score
+        stats[label]["provisional"] = True
+        stats[label]["provisional_reason"] = f"not publishable: {_not_publishable_reason(meta)}"
+        stats[label]["not_publishable"] = _not_publishable_reason(meta)
+    if held:
+        # local board: shown, marked, never ranked (stale grades are not compared with current ones)
+        cov = stats[label].setdefault("coverage", {})
+        cov["provisional"] = True
+        cov["notes"] = list(cov.get("notes") or []) + held
+        # an earlier reason (not publishable, the coverage's own) is kept first; the held reasons follow
+        prior = stats[label].get("provisional_reason") or cov.get("provisional_reason")
+        why = "; ".join(([prior] if prior else []) + [h for h in held if h != prior])
+        cov["provisional_reason"] = why
+        stats[label]["provisional"] = True
+        stats[label]["provisional_reason"] = why
+        stats[label]["held45"] = held
+    stats[label].update(row_facts(label, meta, cfg))
+    _fl = _tier_profile(cfg)
+    if _fl and _fl.get("flags"):
+        from .profiles import flag_columns
+        # 4.5 flag columns (Lockout): no case file / no rows = not run (None), never 0
+        stats[label]["flags"] = {f["key"]: None for f in flag_columns(_fl)}
+        if "lockout" in stats[label]["flags"]:
+            from . import lockout as _lockout
+            try:
+                stats[label]["flags"]["lockout"] = _lockout.board_value(_fl, label)
+                # Admin N (N3): the text the board shows; a rung-1 refusal reads
+                # "locked at LK01 (0/10)", never a bare 0
+                stats[label]["flags"]["lockout_label"] = _lockout.board_label(_fl, label)
+                if public_render(cfg) and stats[label]["flags"]["lockout_label"]:
+                    # PUBOUT: the public data names the rung by its place, never its id ("LK04")
+                    stats[label]["flags"]["lockout_label"] = re.sub(
+                        r"\bLK0*(\d+)(?:-[\w-]+)?", lambda m_: f"rung {int(m_.group(1))}",
+                        stats[label]["flags"]["lockout_label"])
+            except Exception as e:  # noqa: BLE001 - a bad rung file leaves the column "not run"
+                log.warning("lockout column for %s not read: %s", label, e)
+    stats[label]["latest_ts"] = max((str(r.get("ts") or "") for r in rows), default=None)
+    if not era["old"]:
+        if points_mode(_tier_profile(cfg)):
+            stats[label]["efficiency"] = efficiency(label, cfg, rows)
+            if not (_tier_profile(cfg) or {}).get("escalation_on_board", True):
+                # 4.0: re-runs stay off the board; Room = Overall with them
+                stats[label]["room"] = room_stats(label, cfg, rows, meta, era)
+        else:
+            stats[label]["room"] = room_stats(label, cfg, rows, meta, era)
+    return "row", (stats[label], rows, meta, era)
+
+
 def board_stats(labels_arg: str | None, cfg: dict | None) -> tuple[list[str], dict, int]:
     """(labels on the board, their stats, number of labels left off)."""
     _tier_profile(cfg)           # selects the active profile's case tree first (G-41Freeze)
@@ -10919,105 +11111,34 @@ def board_stats(labels_arg: str | None, cfg: dict | None) -> tuple[list[str], di
     if labels_arg:
         labels = [s.strip() for s in labels_arg.split(",") if s.strip()]
     else:
-        labels = sorted({p.stem.removeprefix("transcripts_")
-                         for p in results_dir().glob("transcripts_*.jsonl")}
-                        | {p.stem.removeprefix("meta_")
-                           for p in results_dir().glob("meta_*.json")})
+        labels = board_labels()
     stats: dict = {}
     inputs: dict = {}
     dropped = 0
+    table = _TABLE.get()
     for label in labels:
-        rows, era = board_view(label, cfg)
-        meta = load_meta(label)
-        # public: a model with no public rows (only private ones) is not
-        # listed at all — an empty row would still say it was benchmarked
-        if not rows and (_hidden(cfg) or not _meta_counts(meta, cfg)):
+        if table is not None and table.replay:
+            # board render: the model's per-model part as ``board add`` recorded it; its rows are not read
+            from .boardtable import TableRows
+            kind, payload = table.entry(label)
+            if kind == "row":
+                s_, n_rows, meta, era = payload
+                payload = (s_, TableRows(label, n_rows), meta, era)
+        else:
+            kind, payload = _board_entry(label, cfg)
+            if table is not None:
+                table.put_entry(label, kind, payload if kind != "row"
+                                else (payload[0], len(payload[1]), payload[2], payload[3]))
+        if kind == "dropped":
             dropped += 1
             continue
-        if public_render(cfg) and claude_code_labels({label: {"meta": meta}}):
-            # 4.5 PUBOUT: a Claude Code (subscription CLI) validation row is never ranked or published.
-            # A public render leaves it out (it used to abort the whole render), and it is not counted
-            # among the "no current run" models either: a public reader has nothing to learn from it.
-            log.warning("%s: claude_code validation row — left off the public board", label)
+        if kind == "skip":
             continue
-        if meta.get("publishable") is False and (public_render(cfg) or _hidden(cfg)):
-            # an early-stopped (or otherwise unpublishable) run never reaches the public board
-            log.warning("%s: meta says publishable: false (%s) — left off the public board", label,
-                        _not_publishable_reason(meta))
-            dropped += 1
+        if kind == "left_off":
+            LAST_LEFT_OFF[label] = payload
             continue
-        held = held45(rows, meta, cfg) if not era["old"] else []
-        if held and public_render(cfg):
-            # stale or undisclosed rows never reach a public board: the model is left off with the reason named
-            LAST_LEFT_OFF[label] = "; ".join(held)
-            log.warning("%s: left off the public board (%s)", label, LAST_LEFT_OFF[label])
-            continue
-        if era["old"]:
-            # the meta file belongs to the in-progress re-run (its start,
-            # warnings, a "stopped" failure) — not to the old rows shown
-            meta = {k: meta[k] for k in ("model_label", "model_id", "device", "provider",
-                                         "provider_type", "price", "profile") if k in meta}
-        stats[label] = tier_model_stats(label, cfg, rows, meta, era)
-        oj45 = other_judge_ids(label, cfg, rows) if not era["old"] else []
-        if oj45:
-            # owner 2026-11-24: scored and ranked, marked with the judge that placed it (key absent otherwise, so an
-            # all-local board renders as before)
-            stats[label]["other_judge45"] = {"ids": oj45, "note": other_judge_text(oj45, cfg)}
-        moi = sum(1 for r in rows if r.get("finish_reason") == "model_output_invalid" or r.get("model_output_invalid"))
-        if moi:
-            # review E (2026-11-25): replies the server could not parse are scored misses; the row says how many
-            stats[label]["model_output_invalid"] = moi
-        cov = stats[label].get("coverage") or {}
-        stats[label]["provisional"] = bool(cov.get("provisional"))
-        stats[label]["provisional_reason"] = cov.get("provisional_reason")
-        _packs_pending_provisional(stats[label], cfg)
-        if meta.get("publishable") is False:
-            # staged / local boards show the row, flagged: never a silent, normal-looking score
-            stats[label]["provisional"] = True
-            stats[label]["provisional_reason"] = f"not publishable: {_not_publishable_reason(meta)}"
-            stats[label]["not_publishable"] = _not_publishable_reason(meta)
-        if held:
-            # local board: shown, marked, never ranked (stale grades are not compared with current ones)
-            cov = stats[label].setdefault("coverage", {})
-            cov["provisional"] = True
-            cov["notes"] = list(cov.get("notes") or []) + held
-            # an earlier reason (not publishable, the coverage's own) is kept first; the held reasons follow
-            prior = stats[label].get("provisional_reason") or cov.get("provisional_reason")
-            why = "; ".join(([prior] if prior else []) + [h for h in held if h != prior])
-            cov["provisional_reason"] = why
-            stats[label]["provisional"] = True
-            stats[label]["provisional_reason"] = why
-            stats[label]["held45"] = held
-        stats[label].update(row_facts(label, meta, cfg))
-        _fl = _tier_profile(cfg)
-        if _fl and _fl.get("flags"):
-            from .profiles import flag_columns
-            # 4.5 flag columns (Lockout): no case file / no rows = not run (None), never 0
-            stats[label]["flags"] = {f["key"]: None for f in flag_columns(_fl)}
-            if "lockout" in stats[label]["flags"]:
-                from . import lockout as _lockout
-                try:
-                    stats[label]["flags"]["lockout"] = _lockout.board_value(_fl, label)
-                    # Admin N (N3): the text the board shows; a rung-1 refusal reads
-                    # "locked at LK01 (0/10)", never a bare 0
-                    stats[label]["flags"]["lockout_label"] = _lockout.board_label(_fl, label)
-                    if public_render(cfg) and stats[label]["flags"]["lockout_label"]:
-                        # PUBOUT: the public data names the rung by its place, never its id ("LK04")
-                        stats[label]["flags"]["lockout_label"] = re.sub(
-                            r"\bLK0*(\d+)(?:-[\w-]+)?", lambda m_: f"rung {int(m_.group(1))}",
-                            stats[label]["flags"]["lockout_label"])
-                except Exception as e:  # noqa: BLE001 - a bad rung file leaves the column "not run"
-                    log.warning("lockout column for %s not read: %s", label, e)
+        stats[label], rows, meta, era = payload
         inputs[label] = (rows, meta, era)
-        stats[label]["latest_ts"] = max((str(r.get("ts") or "") for r in rows), default=None)
-        if not era["old"]:
-            if points_mode(_tier_profile(cfg)):
-                stats[label]["efficiency"] = efficiency(label, cfg, rows)
-                if not (_tier_profile(cfg) or {}).get("escalation_on_board", True):
-                    # 4.0: re-runs stay off the board; Room = Overall with them
-                    stats[label]["room"] = room_stats(label, cfg, rows, meta, era)
-            else:
-                stats[label]["room"] = room_stats(label, cfg, rows, meta, era)
     kept = [l for l in labels if l in stats]
     # board rows come from the API; a staged board may opt in to Claude Code validation rows,
     # marked before the headline so they are never ranked, tied or in the medians
@@ -11921,16 +12042,18 @@ def public_dir():
 
 
 def generate(labels_arg: str | None = None, write: bool = True,
-             public: bool = False, out_dir=None, cfg: dict | None = None) -> str:
+             public: bool = False, out_dir=None, cfg: dict | None = None, archive_rows: bool | None = None) -> str:
     """Render the board (see :func:`_generate`) inside one :func:`report_scope`.
 
     The release flip (bench45 = DEFAULT_PROFILE) must not change a 4.1 board (lead 2026-11-15): when nothing
     chose the profile (no ``--profile`` / set_active, no ``cfg["_profile"]``) and every stored row is a 4.1 row
     (profile ARCHIVE_PROFILE, or none = 4.1), the board is built for ARCHIVE_PROFILE, as it was before the flip.
-    A folder holding any other profile's row is that profile's board, as before."""
+    A folder holding any other profile's row is that profile's board, as before. ``archive_rows`` answers "are
+    they all 4.1 rows" for a board table render, which never reads the rows (None = read them)."""
     from . import profiles as _profiles
     archive = (not (cfg or {}).get("_profile") and _profiles._ACTIVE[0] is None
-               and _profiles.DEFAULT_PROFILE != _profiles.ARCHIVE_PROFILE and _archive_rows_only(labels_arg))
+               and _profiles.DEFAULT_PROFILE != _profiles.ARCHIVE_PROFILE
+               and (_archive_rows_only(labels_arg) if archive_rows is None else archive_rows))
     prev = _profiles._ACTIVE[0]
     if archive:
         _profiles.set_active(_profiles.ARCHIVE_PROFILE)
@@ -11946,27 +12069,38 @@ def generate(labels_arg: str | None = None, write: bool = True,
 
 def _archive_rows_only(labels_arg: str | None) -> bool:
     """Whether the results dir holds rows and every one of them is a 4.1 row (profile ARCHIVE_PROFILE or none)."""
-    from .profiles import ARCHIVE_PROFILE
     want = {x.strip() for x in (labels_arg or "").split(",") if x.strip()}
     seen = False
     for path in sorted(results_dir().glob("transcripts_*.jsonl")):
         if want and path.stem[len("transcripts_"):] not in want:
             continue
-        try:
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    if not line.strip():
-                        continue
-                    try:
-                        prof = json.loads(line).get("profile")
-                    except ValueError:
-                        continue
-                    if prof not in (None, ARCHIVE_PROFILE):
-                        return False
-                    seen = True
-        except OSError:
-            continue
+        any_, only = archive_scan(path)
+        if not only:
+            return False
+        seen = seen or any_
     return seen
+
+
+def archive_scan(path) -> tuple[bool, bool]:
+    """(holds a row, every row is a 4.1 row) for one stored transcript; a board table record keeps both, so a
+    table render answers _archive_rows_only without reading rows."""
+    from .profiles import ARCHIVE_PROFILE
+    seen = False
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    prof = json.loads(line).get("profile")
+                except ValueError:
+                    continue
+                if prof not in (None, ARCHIVE_PROFILE):
+                    return seen, False
+                seen = True
+    except OSError:
+        pass
+    return seen, True
 
 
 def _generate(labels_arg: str | None = None, write: bool = True,
