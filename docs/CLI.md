@@ -59,6 +59,7 @@ flowchart TD
 | `ladder-judge --models <label> [--plan]` | Place stored role-play sessions on their ladders (the pair judge; no model is re-run). `all` already runs it; use it to redo or to place sessions from an earlier run. |
 | `recover --models a,b --yes` | Re-run reasoning-overflow rows (empty answers) through the recovery path. |
 | `escalate --models a,b --yes` | Re-run rows that ran out of budget at the profile's escalation rungs (65,536 for bench45). Feeds the Room column only. |
+| `forfeit --models <label> --case <id> --reason "..."` | Count one job the provider never answered (at least 3 stored error rows, no policy block) as a failed answer instead of missing, so the row can be ranked. `--repeat N`, `--after-rejudge` (a job the judge could not grade after one judge re-run), `--undo`. Recorded in `forfeits.json` in the results folder. |
 | `pairwise --models a,b --categories rp,nsfw --yes` | Position-swapped head-to-head A/B Elo on creative categories. |
 
 Flags shared by `run` and `all`:
