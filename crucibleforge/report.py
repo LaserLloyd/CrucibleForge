@@ -5632,7 +5632,6 @@ def model_boots(labels: list[str], inputs: dict, cfg: dict | None,
     allowed = _profile_case_ids(cfg, with_tiers=True)
     st = _h.strata(prof, sc, allowed)
     mults = _h.draws(st, hs["resamples"], hs["seed"], per_stratum=_h.per_stratum(prof))
-    jobs = []
     # the judge term only: the run-to-run file is on the board's scale and never enters the item bootstrap (its
     # old-tree excess inflated the item-sampling figure and the pack totals, review A F5)
     marks = judge_marks_result() if points_mode(prof) else None
