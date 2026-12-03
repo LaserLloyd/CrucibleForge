@@ -58,7 +58,7 @@ def test_identical_apart_from_render_time(tmp_path):
         res = BC.run_check(r, tmp_path / f"s{public}", public=public, profile=None,
                            runner=_engine(REPORT, full))
         assert res["ok"] is True, res
-    assert json.loads((r / "report.json").read_text())["generated"] == "old"     # the source is untouched
+    assert json.loads((r / "report.json").read_text(encoding="utf-8"))["generated"] == "old"     # the source is untouched
 
 
 def test_a_changed_number_is_named_by_its_field_path(tmp_path):
