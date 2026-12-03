@@ -95,7 +95,8 @@ def test_queue_script_requires_an_explicit_env_file(tmp_path):
 def test_readme_says_the_supported_install_is_a_checkout():
     """Finding 2's minimal fix is documentation — if the note goes, the
     packaging gap is silent again."""
-    text = (REPO / "README.md").read_text(encoding="utf-8")
+    # The README keeps the short form; the full install notes moved to docs/OVERVIEW.md.
+    text = "\n".join((REPO / f).read_text(encoding="utf-8") for f in ("README.md", "docs/OVERVIEW.md"))
     assert "## Install" in text
     assert "uv sync" in text
     assert "wheel" in text.lower() and "supported" in text.lower()

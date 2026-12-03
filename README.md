@@ -21,13 +21,13 @@ Current suite: **4.5.1** (`SUITE_VERSION` in `crucibleforge/version.py`), profil
 
 **Same test for local and hosted models.** Every model gets the same fixed questions, the same output budgets and its maker's recommended sampler. Point it at a local server (llama-server, Ollama, vLLM, LM Studio) or a hosted OpenAI-compatible API.
 
-**Code checked by code, the rest by a judge you run.** Code is run in a sandbox and compared with keys written in advance. Only what code cannot check goes to a judge model, which you can run locally; it must quote the line that earns each mark, and every row stores its grader and judge stamps.
+**Code checked by code, the rest by a judge you run.** Code is run in a sandbox and compared with keys written in advance. Only what code cannot check goes to a judge model, which you can run locally; it must quote the line that earns each mark, and every row stores its grader and judge stamps. Rows judged by a different judge are scored and ranked on your board, and marked.
 
 **A ranked board with ranges and cost.** Code and Chat are each out of 10 and add up to Overall /20, plus bonus points from harder packs a model opens by scoring 90% on a part. Each score has a 90% range, ties are marked, and the report shows cost per run. `crucibleforge board` adds a model to the board by scoring that model alone.
 
 **Additionally:**
 
-- Bonus packs of harder questions, and a guide to writing your own: [docs/PACKS.md](docs/PACKS.md)
+- Bonus packs of harder questions (`crucibleforge pack list` shows them), and a guide to writing your own: [docs/PACKS.md](docs/PACKS.md)
 - Your own private tests next to the standard ones: [docs/CUSTOM-TESTS.md](docs/CUSTOM-TESTS.md)
 - Spend caps and a cost estimate before the first call: [docs/BUDGET.md](docs/BUDGET.md)
 - An optional adult-fiction test, NSFW+ /20, shown beside Overall and never part of it (`--no-nsfw-plus` leaves it out)
