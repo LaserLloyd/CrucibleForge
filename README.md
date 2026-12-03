@@ -101,7 +101,28 @@ On the site: [How MakoBench works](https://www.laserlloyd.com/makobench/docs/how
 
 ## How it compares
 
-As of December 2026, from each project's own README.
+As of December 2026.
+
+### Against other benchmarks
+
+What one full run costs for one model. Each figure is the source's own unless the cell says otherwise. These tests measure different things; the table is here for the cost column.
+
+| Benchmark | Size | Reported cost of one run |
+| --- | --- | --- |
+| MakoBench 4.5 (this repository, profile `bench45`) | 235 cases of code and chat | $0.27 to $19.57 for the 14 hosted models with a cost on the public board, about $2 median. A model on your own hardware has no API cost. |
+| [Humanity's Last Exam](https://artificialanalysis.ai/evaluations/humanitys-last-exam) | 2,500 expert-vetted questions | promptfoo's [guide](https://www.promptfoo.dev/docs/guides/hle-benchmark/) paid $0.56 and $1.26 for 50 questions on two models; 50 times that is about $28 to $63 for the full set (our arithmetic). |
+| Artificial Analysis's suite of seven benchmarks (MMLU-Pro, GPQA Diamond, Humanity's Last Exam, LiveCodeBench, SciCode, AIME 2024, MATH-500) | Seven tests | $108.85 (GPT-4o) to $2,767.05 (o1), as [TechCrunch reported](https://techcrunch.com/2025/04/10/the-rise-of-ai-reasoning-models-is-making-benchmarking-more-expensive) in April 2025 |
+| [Aider polyglot](https://aider.chat/docs/leaderboards/) | 225 Exercism coding exercises | Its leaderboard lists $29.08 for the top row (gpt-5, high), $1.30 for DeepSeek-V3.2-Exp (Reasoner) and $65.75 for Claude Opus 4 (32k thinking) |
+| [SWE-bench Verified Mini](https://hal.cs.princeton.edu/swebench_verified_mini) | 50 tasks drawn from SWE-bench Verified | $4.16 to $1,599.90 on the HAL leaderboard, which notes that its reported costs are overstated, by exactly 2x for the affected models |
+| [ARC-AGI-3](https://arcprize.org/leaderboard) | ARC Prize's test, version 3 | Its leaderboard's Cost column lists about $241 for GPT-6 Luna, about $6,600 for GPT-6.2 Sol and about $29,500 for GPT-6.2 Astra |
+
+The same three models cost $0.32 (GPT-6 Luna), $5.06 (GPT-6.2 Sol) and $15.62 (GPT-6.2 Astra) a run on the MakoBench board. Figures were read on 2026-12-04 and move with model prices.
+
+Pick Humanity's Last Exam when expert knowledge is the question, SWE-bench when it is work on real repositories, ARC-AGI when it is reasoning on problems a model has not seen. MakoBench is small on purpose: it tells you whether a model writes code and holds a conversation well enough to build on, for about $2 on a typical hosted model, and it asks local and hosted models the same questions.
+
+### Against other test harnesses
+
+From each project's own README.
 
 | | CrucibleForge | [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness) | [promptfoo](https://github.com/promptfoo/promptfoo) |
 | --- | --- | --- | --- |
