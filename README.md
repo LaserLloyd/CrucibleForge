@@ -114,25 +114,29 @@ What one full run costs for one model. Each figure is the source's own unless th
 | Artificial Analysis's suite of seven benchmarks (MMLU-Pro, GPQA Diamond, Humanity's Last Exam, LiveCodeBench, SciCode, AIME 2024, MATH-500) | Seven tests | $108.85 (GPT-4o) to $2,767.05 (o1), as [TechCrunch reported](https://techcrunch.com/2025/04/10/the-rise-of-ai-reasoning-models-is-making-benchmarking-more-expensive) in April 2025 |
 | [Aider polyglot](https://aider.chat/docs/leaderboards/) | 225 Exercism coding exercises | Its leaderboard lists $29.08 for the top row (gpt-5, high), $1.30 for DeepSeek-V3.2-Exp (Reasoner) and $65.75 for Claude Opus 4 (32k thinking) |
 | [SWE-bench Verified Mini](https://hal.cs.princeton.edu/swebench_verified_mini) | 50 tasks drawn from SWE-bench Verified | $4.16 to $1,599.90 on the HAL leaderboard, which notes that its reported costs are overstated, by exactly 2x for the affected models |
+| [GAIA](https://hal.cs.princeton.edu/gaia) | The 165 questions of its public validation set | $7.80 (HAL Generalist Agent with Gemini 2.0 Flash) to $2,828.54 (the same agent with o3 Medium) on the HAL leaderboard, under the same note about overstated costs |
+| [EQ-Bench 3](https://eqbench.com/about.html), now listed as a legacy board beside EQ-Bench 4 | Role-plays and analysis tasks, judged by a model | About $10 to $15 on OpenRouter for one full run, by its about page |
 | [ARC-AGI-3](https://arcprize.org/leaderboard) | ARC Prize's test, version 3 | Its leaderboard's Cost column lists about $241 for GPT-6 Luna, about $6,600 for GPT-6.2 Sol and about $29,500 for GPT-6.2 Astra |
 
 The same three models cost $0.32 (GPT-6 Luna), $5.06 (GPT-6.2 Sol) and $15.62 (GPT-6.2 Astra) a run on the MakoBench board. Figures were read on 2026-12-04 and move with model prices.
 
-Pick Humanity's Last Exam when expert knowledge is the question, SWE-bench when it is work on real repositories, ARC-AGI when it is reasoning on problems a model has not seen. MakoBench is small on purpose: it tells you whether a model writes code and holds a conversation well enough to build on, for about $2 on a typical hosted model, and it asks local and hosted models the same questions.
+Some boards have no run for you to pay for: [Arena](https://arena.ai/faq) (formerly LMArena) ranks models from people's votes, and [LiveBench](https://github.com/LiveBench/LiveBench) keeps its scored tasks private and runs every model itself.
+
+Pick Humanity's Last Exam when expert knowledge is the question, SWE-bench when it is work on real repositories, ARC-AGI when it is reasoning on problems a model has not seen, Arena when you want people's preferences rather than a fixed test. MakoBench is small on purpose: it tells you whether a model writes code and holds a conversation well enough to build on, for about $2 on a typical hosted model, and it asks local and hosted models the same questions.
 
 ### Against other test harnesses
 
-From each project's own README.
+From each project's own README or documentation.
 
-| | CrucibleForge | [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness) | [promptfoo](https://github.com/promptfoo/promptfoo) |
-| --- | --- | --- | --- |
-| Licence | MIT-0 | MIT | MIT |
-| Hosted models | OpenAI-compatible APIs | Yes (OpenAI and other APIs) | Yes (OpenAI, Anthropic, Azure, Bedrock and more) |
-| Local models | Any OpenAI-compatible local server | Yes (Hugging Face, vLLM, SGLang, llama.cpp GGUF) | Yes (Ollama and more) |
-| What you run | One fixed test of code and chat, scored out of 20 | Many academic tasks, defined in YAML | Your own prompts, compared side by side |
-| Results | Ranked board, score ranges, cost per run | Task scores | A web viewer |
+| | CrucibleForge | [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness) | [promptfoo](https://github.com/promptfoo/promptfoo) | [Inspect](https://github.com/UKGovernmentBEIS/inspect_ai) |
+| --- | --- | --- | --- | --- |
+| Licence | MIT-0 | MIT | MIT | MIT |
+| Hosted models | OpenAI-compatible APIs | Yes (OpenAI and other APIs) | Yes (OpenAI, Anthropic, Azure, Bedrock and more) | Yes (over 20 model providers) |
+| Local models | Any OpenAI-compatible local server | Yes (Hugging Face, vLLM, SGLang, llama.cpp GGUF) | Yes (Ollama and more) | Yes (Hugging Face, vLLM, SGLang) |
+| What you run | One fixed test of code and chat, scored out of 20 | Many academic tasks, defined in YAML | Your own prompts, compared side by side | Evaluations you write in Python, or over 200 pre-built ones |
+| Results | Ranked board, score ranges, cost per run | Task scores | A web viewer | Inspect View, a web viewer |
 
-Pick lm-evaluation-harness when you want established academic tasks, or a model loaded straight from Hugging Face weights. Pick promptfoo when you want to test your own prompts and compare models on them. Pick CrucibleForge when you want one fixed, ranked test of code and role-play chat that costs little to run.
+Pick lm-evaluation-harness when you want established academic tasks, or a model loaded straight from Hugging Face weights. Pick promptfoo when you want to test your own prompts and compare models on them. Pick Inspect when you want to write your own evaluations in Python or run its pre-built ones. Pick CrucibleForge when you want one fixed, ranked test of code and role-play chat that costs little to run.
 
 ## License and contact
 
