@@ -116,11 +116,11 @@ What one full run costs for one model. Each figure is the source's own unless th
 | [SWE-bench Verified Mini](https://hal.cs.princeton.edu/swebench_verified_mini) | 50 tasks drawn from SWE-bench Verified | $4.16 to $1,599.90 on the HAL leaderboard, which notes that its reported costs are overstated, by exactly 2x for the affected models |
 | [GAIA](https://hal.cs.princeton.edu/gaia) | The 165 questions of its public validation set | $7.80 (HAL Generalist Agent with Gemini 2.0 Flash) to $2,828.54 (the same agent with o3 Medium) on the HAL leaderboard, under the same note about overstated costs |
 | [EQ-Bench 3](https://eqbench.com/about.html), now listed as a legacy board beside EQ-Bench 4 | Role-plays and analysis tasks, judged by a model | About $10 to $15 on OpenRouter for one full run, by its about page |
+| [Arena](https://arena.ai/faq) (formerly LMArena) | People's votes on models' answers | No run to pay for: models are ranked from the votes |
+| [LiveBench](https://github.com/LiveBench/LiveBench) | Scored tasks that are kept private | No run to pay for: the board runs every model itself |
 | [ARC-AGI-3](https://arcprize.org/leaderboard) | ARC Prize's test, version 3 | Its leaderboard's Cost column lists about $241 for GPT-6 Luna, about $6,600 for GPT-6.2 Sol and about $29,500 for GPT-6.2 Astra |
 
 The same three models cost $0.32 (GPT-6 Luna), $5.06 (GPT-6.2 Sol) and $15.62 (GPT-6.2 Astra) a run on the MakoBench board. Figures were read on 2026-12-04 and move with model prices.
-
-Some boards have no run for you to pay for: [Arena](https://arena.ai/faq) (formerly LMArena) ranks models from people's votes, and [LiveBench](https://github.com/LiveBench/LiveBench) keeps its scored tasks private and runs every model itself.
 
 Pick Humanity's Last Exam when expert knowledge is the question, SWE-bench when it is work on real repositories, ARC-AGI when it is reasoning on problems a model has not seen, Arena when you want people's preferences rather than a fixed test. MakoBench is small on purpose: it tells you whether a model writes code and holds a conversation well enough to build on, for about $2 on a typical hosted model, and it asks local and hosted models the same questions.
 
