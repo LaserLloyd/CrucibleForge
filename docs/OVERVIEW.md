@@ -76,8 +76,8 @@ How the benchmark itself was checked (repeat runs, judge audit, kill tests, revi
 | `2=` | Shares its place: no model in that place is clearly better than it. |
 | **Pack points** | The bonus in each total, per pack. `locked` = the part is under 90%. |
 | `pending` / `not run` | Waiting for something / never run (never 0). |
-| `1 job counted as 0` | A forfeit: a job the provider never answered, or the judge could not grade after a second pass, that the person running the benchmark declared a failed answer ([docs/SCORING.md](SCORING.md)). |
-| `not measured (n of m replies cut)` | Too many replies hit the token ceiling; the part adds nothing. |
+| `1 job counted as 0` | A forfeit: a job the provider never answered, the judge could not grade after a second pass, or the context window still cut after its re-run, that the person running the benchmark declared a failed answer ([docs/SCORING.md](SCORING.md)). |
+| `n of m cut off, scored 0` | Replies that hit the token ceiling score 0 and stay in the mean; the row's note says where ("In <part>, n of N answers were cut off; they count as 0."). |
 
 Every column and mark: [docs/SCORING.md](SCORING.md#board-columns).
 
