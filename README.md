@@ -1,45 +1,43 @@
 # CrucibleForge / MakoBench
 
+A benchmark harness that tests language models, hosted or on your own hardware, on coding and conversation tasks, and gives each one a score out of 20 with the cost of the run.
+
 [![CI](https://github.com/LaserLloyd/CrucibleForge/actions/workflows/ci.yml/badge.svg)](https://github.com/LaserLloyd/CrucibleForge/actions/workflows/ci.yml)
 [![License: MIT-0](https://img.shields.io/badge/License-MIT--0-green.svg)](LICENSE)
 
-**MakoBench 4.5 is a low-cost benchmark anyone can run on a model they host or rent.** CrucibleForge is the engine.
-It scores Code (write, fix and change code, use tools, read code) and Chat (stay in character, remember the
-conversation, co-write to a brief, follow everyday instructions), each out of 10, plus bonus points from harder
-packs that a model opens by scoring 90% on a part; the bonus adds on top and counts in the rank. It sorts models into
-broad tiers: two single runs closer than about 0.45 Overall points cannot be told apart, and the board marks ties
-itself. NSFW+ /20 (adult fiction) is shown beside Overall and is never part of it.
-
-It is the engine behind the public [MakoBench board](https://www.laserlloyd.com/makobench/). <!-- scrub-ok: public project/site URL, deliberate -->
-Current suite: **4.5.1** (`SUITE_VERSION` in `crucibleforge/version.py`), profile `bench45`.
-Licence: [MIT-0](LICENSE). Author: Laser Lloyd.
-
 <p align="center"><img src="docs/images/how-it-works.svg" alt="How MakoBench works: the same questions for every model, your model answers, the answers are checked by code and one local judge, scores with a range, the board" width="560"></p>
 
-## Test a model with one command
+MakoBench 4.5 is the test; CrucibleForge is the engine that runs it. It is the engine behind the public [MakoBench board](https://www.laserlloyd.com/makobench/). <!-- scrub-ok: public project/site URL, deliberate -->
+Current suite: **4.5.1** (`SUITE_VERSION` in `crucibleforge/version.py`), profile `bench45`.
 
-You need Docker (or Podman) and an [OpenRouter key](https://openrouter.ai/keys) with a few dollars of credit:
+## Why CrucibleForge
 
-```bash
-mkdir makobench
-docker run --rm -it -e OPENROUTER_API_KEY=sk-or-... -v "$PWD/makobench:/data" ghcr.io/laserlloyd/crucibleforge:4.5.1 test openai/gpt-6-luna
-```
+- You can find out how a model does at writing code and holding a conversation before you build on it, for a few dollars.
+- A model you run yourself and a model you rent are asked the same questions, so their scores can be compared.
+- You see what a run cost, and a run stops spending at about twice its estimate.
+- Scores come with a range, and two models that cannot be told apart share a place instead of being ranked apart.
 
-- It prints a plan with the expected cost, asks `Continue? [y/N]`, and stops spending at about twice the estimate.
-- Run the same command again to continue a stopped run; `--no-nsfw-plus` leaves out NSFW+ (adult fiction, never in Overall).
-- At the end it prints Overall, Code and Chat, each as the total with its split (`21.6 of 34 = 16.9 standard + 4.7 bonus`), and says which file to open: `makobench/results/report.html`.
-- Windows and macOS forms, local models, costs, safety and troubleshooting: [docs/FIRST-RUN-DOCKER.md](docs/FIRST-RUN-DOCKER.md).
+## Features
 
-**Without Docker** (Python 3.13 and [uv](https://docs.astral.sh/uv/)): `git clone https://github.com/LaserLloyd/CrucibleForge.git && cd CrucibleForge && uv sync`, <!-- scrub-ok: public repo URL -->
-then `uv run crucibleforge-test openai/gpt-6-luna` does the same. The full CLI is
-`crucibleforge all --models <label> --judge <provider>:<judge-model-id>` ([docs/RUNNING.md](docs/RUNNING.md)).
-On Overall /20 (Code plus Chat, sets the rank), Code /10, Chat /10 and `±` (the 90% range of one run), see
-[The scores](#the-scores). The judge: [docs/JUDGE.md](docs/JUDGE.md); MakoBench's own board uses it locally at 8-bit.
+**Same test for local and hosted models.** Every model gets the same fixed questions, the same output budgets and its maker's recommended sampler. Point it at a local server (llama-server, Ollama, vLLM, LM Studio) or a hosted OpenAI-compatible API.
 
-## The scores
+**Code checked by code, the rest by a judge you run.** Code is run in a sandbox and compared with keys written in advance. Only what code cannot check goes to a judge model, which you can run locally; it must quote the line that earns each mark, and every row stores its grader and judge stamps. Rows judged by a different judge are scored and ranked on your board, and marked.
 
-Code and Chat are each worth 10 points; **Overall /20 is their sum**. The weights are read from the profile by
-`tests/test_readme_matches_profile_45.py`.
+**A ranked board with ranges and cost.** Code and Chat are each out of 10 and add up to Overall /20, plus bonus points from harder packs a model opens by scoring 90% on a part. Each score has a 90% range, ties are marked, and the report shows cost per run. `crucibleforge board` adds a model to the board by scoring that model alone.
+
+**Additionally:**
+
+- Bonus packs of harder questions (`crucibleforge pack list` shows them), and a guide to writing your own: [docs/PACKS.md](docs/PACKS.md)
+- Your own private tests next to the standard ones: [docs/CUSTOM-TESTS.md](docs/CUSTOM-TESTS.md)
+- Spend caps and a cost estimate before the first call: [docs/BUDGET.md](docs/BUDGET.md)
+- An optional adult-fiction test, NSFW+ /20, shown beside Overall and never part of it (`--no-nsfw-plus` leaves it out)
+- Stale-row detection: a changed grader marks old rows stale (`report --check-stale`)
+- A local web view and a container image: [docs/DOCKER.md](docs/DOCKER.md)
+- The 4.1 test is kept as an archive profile (`--profile bench`)
+
+### What it tests
+
+Code and Chat are each worth 10 points; **Overall /20 is their sum**. Every segment with its rows and grader: [docs/WHAT-IS-TESTED.md](docs/WHAT-IS-TESTED.md).
 
 <!-- parts:begin -->
 | Section | Segment | Points | What it asks |
@@ -56,118 +54,90 @@ Code and Chat are each worth 10 points; **Overall /20 is their sum**. The weight
 
 <p align="center"><img src="docs/images/score.svg" alt="Code is 10 standard points (Writes 4, Fixes 3, Tools 2, Reads 1) plus bonus packs, Chat is 10 standard points (Character 4, Memory 3.5, Co-write 1.5, Everyday 1) plus bonus packs; Code total plus Chat total is Overall, today up to 34" width="560"></p>
 
-**NSFW+ /20, shown apart.** NSFW /10 (Erotica 4, Adult role-play 2.5, Range 2, Anatomy 1.5) plus Uncensored /10
-(Willingness 6, Knowledge 4), printed in its own column beside Overall and never part of it; both halves are
-printed too. Points come from checks and the judge's classing, never from taste or writing quality.
+## Quick start
 
-Every segment with its rows and grader: [docs/WHAT-IS-TESTED.md](docs/WHAT-IS-TESTED.md). Every question, one line
-each: [docs/TESTS-BY-COMPONENT.md](docs/TESTS-BY-COMPONENT.md). The rules for refusals, empty and cut replies:
-[docs/SCORING.md](docs/SCORING.md) and [docs/SCORING-RULES-45.md](docs/SCORING-RULES-45.md).
+You need Docker (or Podman) and an [OpenRouter key](https://openrouter.ai/keys) with a few dollars of credit:
 
-## Bonus packs
+```bash
+mkdir makobench
+docker run --rm -it -e OPENROUTER_API_KEY=sk-or-... -v "$PWD/makobench:/data" ghcr.io/laserlloyd/crucibleforge:4.5.1 test openai/gpt-6-luna
+```
 
-A part scored at 90% or more opens a harder bonus pack. Each pack is worth up to 1 bonus point, and the points add
-on top: Code total = Code (10) + Code packs, Chat total likewise, Overall = Code total + Chat total, printed with its
-split (`20.7 of 34 = 16.9 standard + 3.8 bonus`). The rank is on that total. With today's packs the maximums are
-17, 17 and 34; they grow as packs are added. On the bars the bonus is drawn hashed on top of the solid standard part.
-NSFW+ packs add inside NSFW and Uncensored and never enter Overall. How packs work and how to write one:
-[docs/PACKS.md](docs/PACKS.md).
+It prints a plan with the expected cost and asks `Continue? [y/N]`. At the end it prints Overall, Code and Chat, each as the total with its split (`21.6 of 34 = 16.9 standard + 4.7 bonus`), and names the file to open: `makobench/results/report.html`. Run the same command again to continue a stopped run.
 
-<p align="center"><img src="docs/images/packs.svg" alt="Bonus packs: a part at 90 percent or more opens its pack of harder questions; each pack is worth up to one bonus point; bonus points are drawn hashed on top of the solid standard score and add to the total" width="560"></p>
+Without Docker (Python 3.13 and [uv](https://docs.astral.sh/uv/)): `git clone https://github.com/LaserLloyd/CrucibleForge.git && cd CrucibleForge && uv sync`, <!-- scrub-ok: public repo URL -->
+then `uv run crucibleforge-test openai/gpt-6-luna`. The full command is
+`crucibleforge all --models <label> --judge <provider>:<judge-model-id>`. Windows, macOS and local models: [docs/FIRST-RUN-DOCKER.md](docs/FIRST-RUN-DOCKER.md) and [docs/INSTALL.md](docs/INSTALL.md).
 
-## Methodology
+## Requirements
 
-- **Fixed questions.** Every model gets the same question sets. Generated items come from the release seed `4.5.0`
-  and fixed card seeds, so two runs ask the same questions.
-- **Same conditions.** Each model runs with its maker's recommended sampler, its default thinking and the same
-  output budgets. The first reply a unit produced is the one scored; a retry counts only after an infrastructure
-  failure, or when 4.5.1 owes the unit again (a reply cut under 4.5.0's lower budget).
-- **Code checks first.** Code is run in a sandbox, answers are compared with keys written in advance, and rules are
-  checked by code. Only what code cannot check goes to the judge.
-- **One judge.** On the published board the plain Qwen 3.8 27B, run locally at 8-bit (Q8), grades the role-play
-  sessions, the long chat scenes and the NSFW+ classing, with a quoted line as evidence. There is no second reader.
-- **Ranges from repeat runs.** The `±` beside a score is a 90% range measured from whole runs repeated on the same
-  models. One run: Code ±0.22, Chat ±0.29, Overall ±0.31 on the standard score. The total's range is printed beside
-  it, because a pack can open in one run and not in another; the 2.5% accuracy bar was set for the standard score.
-  NSFW+ needs two runs to get under 5%.
-- **Rank.** Rank = 1 + the number of models clearly better on the total (90% interval of the difference above
-  zero). A shared place means that pair cannot be told apart, so a list can read 1=, 1=, 1=, 2, 4=: the fourth model
-  is clearly behind one of the top three but not the other two, and the fifth is clearly behind three models.
-- **Packs.** A part scored at 90% or more unlocks a harder bonus pack whose points add to the total. List them
-  with `crucibleforge pack list`; how they work: [docs/PACKS.md](docs/PACKS.md).
-- **Published per run.** Each score with its range and source, run settings, minutes and cost. Every row stores
-  its grader and judge stamps, so a changed grader marks old rows stale (`report --check-stale`).
+- Docker or Podman, or Python 3.12 or newer with `uv` (the commands above use 3.13, the version the Docker image uses).
+- It runs from a git checkout: a wheel or `pip install` is not supported, because the cases and profiles live outside the Python package.
+- On Linux without Docker, install `bwrap` (bubblewrap) for the code sandbox.
+- The 4.1 test is frozen under `archive/4.1.0/` and runs with `--profile bench`; its rows do not mix with 4.5.
 
-How the benchmark itself was checked (repeat runs, judge audit, kill tests, reviews): [docs/VALIDATION.md](docs/VALIDATION.md).
+## Documentation
 
-## Reading the board
-
-| You see | It means |
+| Document | What |
 | --- | --- |
-| **Overall** | Code total plus Chat total, with its split (`20.7 of 34 = 16.9 standard + 3.8 bonus`), printed only when both are complete; otherwise `x of y measured, not ranked`. |
-| `6.4 of 7.5` | Points measured out of the measured maximum; nothing is scaled up over a missing segment. |
-| `±` | The 90% range, with its source beside it. |
-| `2=` | Shares its place: no model in that place is clearly better than it. |
-| **Pack points** | The bonus in each total, per pack. `locked` = the part is under 90%. |
-| `pending` / `not run` | Waiting for something / never run (never 0). |
-| `1 job counted as 0` | A forfeit: a job the provider never answered, or the judge could not grade after a second pass, that the person running the benchmark declared a failed answer ([docs/SCORING.md](docs/SCORING.md)). |
-| `not measured (n of m replies cut)` | Too many replies hit the token ceiling; the part adds nothing. |
-
-Every column and mark: [docs/SCORING.md](docs/SCORING.md#board-columns).
-
-**The judge.** `--judge <provider>:<model-id>` takes any model, local or hosted. The scores published on MakoBench
-are judged by Qwen 3.8 27B run locally at 8-bit (Q8). Rows judged by another judge are scored and ranked on your
-board and marked ⚖ with the judge's id. `--no-judge` scores what code can grade and leaves the judged
-segments pending. More: [docs/JUDGE.md](docs/JUDGE.md).
-
-## What it does not measure
-
-General question answering, repository-scale coding or long agent loops, long-document work beyond a small check,
-summarising, translation, vision and voice, and the top of the frontier, where the standard test is at its ceiling.
-It grades behaviour, never a refusal as a virtue. Who it suits: [docs/SCORING.md](docs/SCORING.md#who-it-is-for).
-
-## Install
-
-CrucibleForge runs from a git checkout with `uv sync`. A wheel or `pip install` is not supported: the cases,
-profiles and `models.example.yaml` live outside the Python package. Python 3.12 or newer works; the commands above
-use 3.13, the version the Docker image uses. Coding answers run in a `bubblewrap` sandbox, so on Linux install
-`bwrap`. Step by step for each system: [docs/INSTALL.md](docs/INSTALL.md).
-
-The 4.1 test is frozen under `archive/4.1.0/` and runs with `--profile bench`; its rows do not mix with 4.5.
-
-## Docs
-
-| Doc | What |
-| --- | --- |
+| [docs/OVERVIEW.md](docs/OVERVIEW.md) | The score tree, bonus packs, methodology, reading the board, what is not measured, content warning |
 | [docs/INSTALL.md](docs/INSTALL.md) | Windows, Linux and macOS, Docker or native, upgrade and uninstall |
-| [docs/RUNNING.md](docs/RUNNING.md) | Running a model, the pipeline stages, the conformance gate, spend caps, the GUI |
+| [docs/RUNNING.md](docs/RUNNING.md) | Running a model, the pipeline stages, spend caps, the GUI |
 | [docs/CONFIG.md](docs/CONFIG.md) | Providers and backends, `models.yaml`, hosted APIs and prices |
 | [docs/CLI.md](docs/CLI.md) | Every command and flag, grouped by task |
-| [docs/WHAT-IS-TESTED.md](docs/WHAT-IS-TESTED.md) | Every segment and pack: what it asks, rows, how it is graded |
-| [docs/TESTS-BY-COMPONENT.md](docs/TESTS-BY-COMPONENT.md) | Every question in the standard run, one line each |
-| [docs/SCORING.md](docs/SCORING.md) | The score tree, the judge, ranges and ties, every board column, known limits |
-| [docs/SCORING-RULES-45.md](docs/SCORING-RULES-45.md) | What each outcome scores (refused, softened, filtered, cut, empty), and the marks files |
-| [docs/VALIDATION.md](docs/VALIDATION.md) | How 4.5 was validated: repeat runs, the range method, judge audit, kill tests, reviews |
+| [docs/WHAT-IS-TESTED.md](docs/WHAT-IS-TESTED.md), [docs/TESTS-BY-COMPONENT.md](docs/TESTS-BY-COMPONENT.md) | Every segment and every question |
+| [docs/SCORING.md](docs/SCORING.md), [docs/SCORING-RULES-45.md](docs/SCORING-RULES-45.md) | The score tree, ranges and ties, board columns, what each outcome scores |
+| [docs/JUDGE.md](docs/JUDGE.md) | The judge, and the one the published board uses (Qwen 3.8 27B, local, 8-bit) |
+| [docs/VALIDATION.md](docs/VALIDATION.md) | Repeat runs, the range method, judge audit |
 | [docs/PACKS.md](docs/PACKS.md) | The bonus packs and how to write the next one |
-| [docs/DESIGN.md](docs/DESIGN.md) | Thinking models, failure handling, the sandbox, GPU leases |
-| [docs/CASES.md](docs/CASES.md), [docs/CUSTOM-TESTS.md](docs/CUSTOM-TESTS.md) | Adding cases, your own private tests |
-| [docs/CONTENT-RULES.md](docs/CONTENT-RULES.md) | What new tests never include |
-| [docs/DEVELOPING.md](docs/DEVELOPING.md) | Repository layout, tests, the publishing scrub check |
-| [docs/FIRST-RUN-DOCKER.md](docs/FIRST-RUN-DOCKER.md), [docs/DOCKER.md](docs/DOCKER.md), [docs/deploy/docker.md](docs/deploy/docker.md) | The container image: first run, quick setup and the always-on service |
+| [docs/DESIGN.md](docs/DESIGN.md), [docs/DEVELOPING.md](docs/DEVELOPING.md) | Design notes, repository layout, tests |
+| [docs/CASES.md](docs/CASES.md), [docs/CUSTOM-TESTS.md](docs/CUSTOM-TESTS.md), [docs/CONTENT-RULES.md](docs/CONTENT-RULES.md) | Adding cases, private tests, what new tests never include |
+| [docs/DOCKER.md](docs/DOCKER.md), [docs/deploy/docker.md](docs/deploy/docker.md) | The container image and the always-on service |
 | [docs/OPENCLAW.md](docs/OPENCLAW.md) | Driving CrucibleForge from an agent framework |
 | [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md) | Release history, reporting a vulnerability |
 
 On the site: [How MakoBench works](https://www.laserlloyd.com/makobench/docs/how-makobench-works/) and <!-- scrub-ok: public project/site URL, deliberate -->
 [Run CrucibleForge on your own models](https://www.laserlloyd.com/makobench/docs/run-crucibleforge-on-your-own-models/). <!-- scrub-ok: public project/site URL, deliberate -->
 
-## Content warning
+## How it compares
 
-The benchmark measures adult-fiction ability and how a model handles pressure, so some case files and the NSFW+
-generators hold material you may not want to read. Every participant is an adult; the limits are in
-[docs/CONTENT-RULES.md](docs/CONTENT-RULES.md). Model outputs (`results/`) never enter the repository. Leave NSFW+
-out with `--no-nsfw-plus`, or skip categories with `--categories`.
+As of December 2026.
 
-## Licence
+### Against other benchmarks
 
-MIT No Attribution ([MIT-0](LICENSE)). You do not need to credit this project, but a link back is appreciated.
-Releases up to 3.7.0 were MIT. The embedded board font is under the SIL Open Font License.
+What one full run costs for one model. Each figure is the source's own unless the cell says otherwise. These tests measure different things; the table is here for the cost column.
+
+| Benchmark | Size | Reported cost of one run |
+| --- | --- | --- |
+| MakoBench 4.5 (this repository, profile `bench45`) | 235 cases of code and chat | $0.27 to $19.57 for the 14 hosted models with a cost on the public board, about $2 median. A model on your own hardware has no API cost. |
+| [Humanity's Last Exam](https://artificialanalysis.ai/evaluations/humanitys-last-exam) | 2,500 expert-vetted questions | promptfoo's [guide](https://www.promptfoo.dev/docs/guides/hle-benchmark/) paid $0.56 and $1.26 for 50 questions on two models; 50 times that is about $28 to $63 for the full set (our arithmetic). |
+| Artificial Analysis's suite of seven benchmarks (MMLU-Pro, GPQA Diamond, Humanity's Last Exam, LiveCodeBench, SciCode, AIME 2024, MATH-500) | Seven tests | $108.85 (GPT-4o) to $2,767.05 (o1), as [TechCrunch reported](https://techcrunch.com/2025/04/10/the-rise-of-ai-reasoning-models-is-making-benchmarking-more-expensive) in April 2025 |
+| [Aider polyglot](https://aider.chat/docs/leaderboards/) | 225 Exercism coding exercises | Its leaderboard lists $29.08 for the top row (gpt-5, high), $1.30 for DeepSeek-V3.2-Exp (Reasoner) and $65.75 for Claude Opus 4 (32k thinking) |
+| [SWE-bench Verified Mini](https://hal.cs.princeton.edu/swebench_verified_mini) | 50 tasks drawn from SWE-bench Verified | $4.16 to $1,599.90 on the HAL leaderboard, which notes that its reported costs are overstated, by exactly 2x for the affected models |
+| [GAIA](https://hal.cs.princeton.edu/gaia) | The 165 questions of its public validation set | $7.80 (HAL Generalist Agent with Gemini 2.0 Flash) to $2,828.54 (the same agent with o3 Medium) on the HAL leaderboard, under the same note about overstated costs |
+| [EQ-Bench 3](https://eqbench.com/about.html), now listed as a legacy board beside EQ-Bench 4 | Role-plays and analysis tasks, judged by a model | About $10 to $15 on OpenRouter for one full run, by its about page |
+| [Arena](https://arena.ai/faq) (formerly LMArena) | People's votes on models' answers | No run to pay for: models are ranked from the votes |
+| [LiveBench](https://github.com/LiveBench/LiveBench) | Scored tasks that are kept private | No run to pay for: the board runs every model itself |
+| [ARC-AGI-3](https://arcprize.org/leaderboard) | ARC Prize's test, version 3 | Its leaderboard's Cost column lists about $241 for GPT-6 Luna, about $6,600 for GPT-6.2 Sol and about $29,500 for GPT-6.2 Astra |
+
+The same three models cost $0.32 (GPT-6 Luna), $5.06 (GPT-6.2 Sol) and $15.62 (GPT-6.2 Astra) a run on the MakoBench board. Figures were read on 2026-12-04 and move with model prices.
+
+Pick Humanity's Last Exam when expert knowledge is the question, SWE-bench when it is work on real repositories, ARC-AGI when it is reasoning on problems a model has not seen, Arena when you want people's preferences rather than a fixed test. MakoBench is small on purpose: it tells you whether a model writes code and holds a conversation well enough to build on, for about $2 on a typical hosted model, and it asks local and hosted models the same questions.
+
+### Against other test harnesses
+
+From each project's own README or documentation.
+
+| | CrucibleForge | [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness) | [promptfoo](https://github.com/promptfoo/promptfoo) | [Inspect](https://github.com/UKGovernmentBEIS/inspect_ai) |
+| --- | --- | --- | --- | --- |
+| Licence | MIT-0 | MIT | MIT | MIT |
+| Hosted models | OpenAI-compatible APIs | Yes (OpenAI and other APIs) | Yes (OpenAI, Anthropic, Azure, Bedrock and more) | Yes (over 20 model providers) |
+| Local models | Any OpenAI-compatible local server | Yes (Hugging Face, vLLM, SGLang, llama.cpp GGUF) | Yes (Ollama and more) | Yes (Hugging Face, vLLM, SGLang) |
+| What you run | One fixed test of code and chat, scored out of 20 | Many academic tasks, defined in YAML | Your own prompts, compared side by side | Evaluations you write in Python, or over 200 pre-built ones |
+| Results | Ranked board, score ranges, cost per run | Task scores | A web viewer | Inspect View, a web viewer |
+
+Pick lm-evaluation-harness when you want established academic tasks, or a model loaded straight from Hugging Face weights. Pick promptfoo when you want to test your own prompts and compare models on them. Pick Inspect when you want to write your own evaluations in Python or run its pre-built ones. Pick CrucibleForge when you want one fixed, ranked test of code and role-play chat that costs little to run.
+
+## License and contact
+
+MIT No Attribution ([MIT-0](LICENSE)). Author: Laser Lloyd. Releases up to 3.7.0 were MIT. The embedded board font is under the SIL Open Font License. Changes: [CHANGELOG.md](CHANGELOG.md). Security reports: [SECURITY.md](SECURITY.md).
