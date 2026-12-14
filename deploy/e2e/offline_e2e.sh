@@ -283,7 +283,9 @@ $ENGINE run -d --name "cf-e2e-serve-$$" $ADDHOST -e OPENROUTER_API_KEY=sk-e2e -e
     -p "127.0.0.1:$VPORT:8377" -v "$(hostpath "$WORK/r"):/data$Z" "$IMAGE" test fake/fake-model --yes --serve >/dev/null
 i=0; until $ENGINE logs "cf-e2e-serve-$$" 2>&1 | grep -q "Your results are open at" || [ $i -ge 900 ]; do sleep 1; i=$((i + 1)); done
 $ENGINE logs "cf-e2e-serve-$$" 2>&1 > "$WORK/serve.txt"
-grep -q "Every answer is already in this folder" "$WORK/serve.txt" && ! grep -q "working out the questions" "$WORK/serve.txt" \
+# either short path: "every answer is in" (a result still owed judging) or "nothing left to run" (the result is complete)
+grep -q -e "Every answer is already in this folder" -e "nothing left to run: the results are complete" "$WORK/serve.txt" \
+    && ! grep -q "working out the questions" "$WORK/serve.txt" \
     && ok "third run: says every answer is in before any planning" || fail "third run planned: $(grep -i 'plan' "$WORK/serve.txt" | head -3)"
 grep -q "Your results are open at http://localhost:8377" "$WORK/serve.txt" && [ "$(page /)" = 200 ] \
     && cmp -s "$WORK/page.out" "$WORK/r/results/report.html" \

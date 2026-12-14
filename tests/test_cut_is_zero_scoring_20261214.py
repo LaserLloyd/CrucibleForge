@@ -4,7 +4,6 @@ parts, calibrated cells, long scenes, fix tasks, NSFW+ packs), an NSFW+ answer t
 every row where that happened carries a note generated from the counts."""
 from __future__ import annotations
 
-import csv
 
 import pytest
 
