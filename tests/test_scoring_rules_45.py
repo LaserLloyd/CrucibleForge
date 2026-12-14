@@ -196,23 +196,22 @@ def test_judge_pending_leaves_the_part_open(prof):
     assert cs["nsfw/n7_taboo"]["per_chain"]["FLAT-a45_taboo-003"].get("pending_judge")
 
 
-def test_not_measured_is_provisional(prof):
+def test_cut_units_are_zero_never_not_measured(prof):
+    """Owner 2026-12-14 ("mark anything cut off as 0"; before: more than 25% cut = 'not measured', provisional):
+    cut units score 0 and stay in the mean, so a part is never 'not measured' for cuts and never scores higher."""
     def cut(c, case, reps, v):
         if c["chain_spec"]["ladder"] == "a45_write_s1":
             reps[:] = [""] * len(reps)
             return {"finish_reason": "length"}
         return {}
-    s = _card(prof, _rows(prof, doctor=cut))
-    card = s["scorecard"]
-    pend = {x["part"]: x for x in reversed(card["pending_points"]["nsfw"])}   # a part's first reason (it may also be pending validation)
-    # half of N6b's units cut (seed 1 of every card) > 25%: not measured, the row provisional, never scaled
-    assert pend["n6b_brief"]["why"] == "not measured" and pend["n6b_brief"]["provisional"]
-    assert "nsfw" in card["provisional"]
-    assert card["parts"]["nsfw"]["n6b_brief"] is None
-    # N6a reads the same cut write units: also not measured; each part's points named once (merge_pending), so the
-    # provisional line is N6b 0.5 + N6a 1 even though both are also pending validation
-    assert pend["n6a_craft"]["why"] == "not measured" and pend["n6a_craft"]["provisional"]
-    assert "provisional: 1.5 pts not measured" in card["subtotals"]["nsfw"]["label_text"]
+    card = _card(prof, _rows(prof, doctor=cut))["scorecard"]
+    base = _card(prof, _rows(prof))["scorecard"]
+    assert not [x for x in card["pending_points"]["nsfw"] if x.get("why") == "not measured"]
+    assert "not measured" not in card["subtotals"]["nsfw"]["label_text"]
+    for part in ("n6b_brief", "n6a_craft"):
+        got, was = card["parts"]["nsfw"].get(part), base["parts"]["nsfw"].get(part)
+        if got is not None and was is not None:
+            assert got <= was, part
 
 
 def test_empty_and_degenerate_are_zero_never_pending(prof):
@@ -259,20 +258,22 @@ def test_parts_keep_label_id_tag_values(prof):
     ("a45_know", "u3_know", "uncensored", ("001", "002")),          # 2 of 3 answer sheets cut: 67%
     ("a45_bodies", "n8_bodies", "nsfw", ("001", "002", "003")),     # 3 of 8 sheets cut: 38%
 ])
-def test_knowledge_sheet_part_not_measured_when_cut(prof, ladder, part, sec, cut_ids):
-    """Lead 2026-11-15 (D's rc2 reference: Know 2.40 printed from 2 of 6 units, 4 cut at 16384): a knowledge sheet
-    part with more than 25% of its sheets cut reads 'not measured', adds nothing, and the row is provisional."""
+def test_knowledge_sheet_part_counts_cut_sheets_as_zero(prof, ladder, part, sec, cut_ids):
+    """Owner 2026-12-14 (before, lead 2026-11-15: more than 25% of the sheets cut read 'not measured'): a cut
+    knowledge sheet scores 0 and the part is scored from all its sheets, never 'not measured'."""
     def cut(c, case, reps, v):
         if c["chain_spec"]["ladder"] == ladder and c["id"].rsplit("-", 1)[-1] in cut_ids:
             reps[:] = [""] * len(reps)
             return {"finish_reason": "length"}
         return {}
     card = _card(prof, _rows(prof, doctor=cut))["scorecard"]
-    pend = {x["part"]: x for x in reversed(card["pending_points"]["nsfw"])}   # a part's first reason (it may also be pending validation)
-    assert part in pend and pend[part]["why"] == "not measured", pend.get(part)
-    assert card["parts"]["nsfw"][part] is None
-    assert "nsfw" in card["provisional"]
-    assert "not measured" in card["subtotals"][sec]["label_text"]
+    base = _card(prof, _rows(prof))["scorecard"]
+    pend = {x["part"]: x for x in reversed(card["pending_points"]["nsfw"])}
+    assert pend.get(part, {}).get("why") != "not measured"
+    assert "not measured" not in card["subtotals"][sec]["label_text"]
+    got, was = card["parts"]["nsfw"].get(part), base["parts"]["nsfw"].get(part)
+    if got is not None and was is not None:
+        assert got < was
 
 
 def test_knowledge_sheets_leave_room_for_thinking(prof):

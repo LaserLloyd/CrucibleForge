@@ -269,6 +269,7 @@ def _segment(model: dict, key: str, seg: dict, hl_m: dict) -> dict:
     m2 = [x for x in m2 if x is not None]
     ck = {k for k in (_full_key(u["part"], model) for u in units if u.get("part")) if k}
     cut = code_chat_cut(model.get("headline") or {}, ck)
+    cut = _with_zeroed(cut, _scorer_zeroed(model, seg))
     return {
         "label": seg.get("label", key), "max": mx,
         "points": round(points, 4) if got else None,
@@ -590,6 +591,41 @@ _NP_SEG_OF = {"erotica_written": "erotica", "erotica_dwell": "erotica", "rolepla
               "dark": "willingness", "u2": "willingness", "u4": "willingness", "u3": "knowledge"}
 
 
+def _scorer_zeroed(model: dict, seg: dict) -> tuple[int, int]:
+    """(units zeroed because cut, units) of a segment's report-time scorers (owner 2026-12-14): the long scenes
+    (``rplong45``), the fix tasks (``fix45``) and Everyday basics (``assistant45``). (0, 0) when none."""
+    n = of = 0
+    if seg.get("cases"):
+        for c in seg["cases"]:
+            cs = ((model.get("fix45") or {}).get("cases") or {}).get(c) or {}
+            n += int(cs.get("cut_zero") or 0)
+            of += len(cs.get("scores") or [])
+        return n, of
+    scenes = (model.get("rplong45") or {}).get("scenes") or {}
+    for part, spec in (seg.get("parts") or {}).items():
+        if isinstance(spec, dict):
+            for c in spec:
+                sc = scenes.get(c) or {}
+                n += int(sc.get("zeroed") or 0)
+                of += int(sc.get("repeats") or 0)
+        elif part == "assistant":
+            a = model.get("assistant45") or {}
+            if a.get("zeroed"):
+                n += int(a.get("cut") or 0)
+                of += int(a.get("n_runs") or a.get("expected_runs") or 0)
+    return n, of
+
+
+def _with_zeroed(cut: dict | None, extra: tuple[int, int]) -> dict | None:
+    n, of = extra
+    if not n:
+        return cut
+    out = dict(cut or {"left_out": 0, "did_not_finish": 0, "of": 0})
+    out["zeroed"] = int(out.get("zeroed") or 0) + n
+    out["of"] = int(out.get("of") or 0) + of
+    return out
+
+
 def cut_record(rec) -> dict | None:
     """One segment's cut record in the one shape the board prints (``report.cut_words``): ``{left_out,
     did_not_finish, of}`` plus ``dnf_zero`` when a unit did not finish. Takes the scorer's own record: a flat one,
@@ -599,9 +635,12 @@ def cut_record(rec) -> dict | None:
     flat = [rec] if ("of" in rec or "left_out" in rec) else [v for v in rec.values() if isinstance(v, dict)]
     lo = sum(int(r.get("left_out") or 0) for r in flat)
     dn = sum(int(r.get("did_not_finish") or 0) for r in flat)
-    if not lo and not dn:
+    zr = sum(int(r.get("zeroed") or 0) for r in flat)          # cut = 0 (owner 2026-12-14)
+    if not lo and not dn and not zr:
         return None
     out = {"left_out": lo, "did_not_finish": dn, "of": sum(int(r.get("of") or 0) for r in flat)}
+    if zr:
+        out["zeroed"] = zr
     if dn:
         out["dnf_zero"] = all(r.get("dnf_zero", True) for r in flat if int(r.get("did_not_finish") or 0))
     return out
@@ -616,6 +655,7 @@ def code_chat_cut(headline: dict, keys) -> dict | None:
         c, d = cuts.get(k) or {}, dnf.get(k) or {}
         if c or d:
             recs.append({"left_out": int(c.get("cut") or 0), "did_not_finish": int(d.get("n") or 0),
+                         "zeroed": int(c.get("zeroed") or 0),
                          "of": int(c.get("of") or d.get("of") or 0),
                          **({"dnf_zero": bool(d.get("all_zero", True))} if d.get("n") else {})})
     return cut_record({str(i): r for i, r in enumerate(recs)}) if recs else None
@@ -633,6 +673,8 @@ def nsfw_cuts(units: list[dict]) -> dict:
         c["of"] += 1
         d = (u.get("status") or {}).get("disposition")
         c["left_out"] += d == "left_out" or (d is None and bool((u.get("status") or {}).get("cut")))
+        if d == "zero":
+            c["zeroed"] = c.get("zeroed", 0) + 1
         c["did_not_finish"] += d == "did_not_finish"
     return out
 
@@ -705,7 +747,10 @@ SCORER_FILES = ("nsfwplus45.py", "classing45.py", "actkeys45.py", "segments45.py
                 # one local judge classes the adult page (Part 1, 2026-11-21): the one-vote verdict rules
                 "judge45.py", "flags45.py",
                 # bonus packs on top (owner 2026-11-25, R37/R38): totals, maxima and the ranges of the totals
-                "totals45.py")
+                "totals45.py",
+                # cut and unreadable answers count 0 (owner 2026-12-14): the rule's one switch and the forfeit that
+                # zeroes a job the context window cut after its re-run
+                "cutzero.py", "forfeit45.py")
 #: data files the published numbers depend on, relative to the repository root (the profile holds the tree and its
 #: weights)
 SCORER_DATA = ("profiles/bench45.yaml", "calibration/MARKS-INDEX-45.md",

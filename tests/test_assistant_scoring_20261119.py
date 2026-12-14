@@ -79,24 +79,19 @@ def test_band_edges_sit_inside_the_gaps_of_the_evidence(prof, share, band):
     assert prof["assistant"]["bands"] == {"pass": 0.85, "partial": 0.40}
 
 
-def test_a_cut_reply_is_left_out_and_counted(prof):
+def test_a_cut_reply_counts_zero_and_is_counted(prof):
+    # owner 2026-12-14 ("mark anything cut off as 0"): the cut run stays in its item's mean at 0
     a = assistant45.compute(prof, rows_of(lambda c, r: row(c, r, ok=False, cut=True, text="partial thought")
                                           if (c, r) == ("RX13-recurrence-term", 1) else row(c, r)))
-    assert a["status"] == "ok" and a["cut"] == 1 and a["share"] == 1.0 and a["n_runs"] == 29
+    assert a["status"] == "ok" and a["cut"] == 1 and a["n_runs"] == 30 and a["zeroed"] is True
+    assert a["share"] == pytest.approx((14 + 0.5) / 15)
 
 
-def test_more_than_a_quarter_cut_is_not_measured(prof):
-    cut_ids = set(IDS[:8])        # 16 of 30 runs
+def test_many_cut_runs_are_zeros_never_not_measured(prof):
+    cut_ids = set(IDS[:8])        # 16 of 30 runs: "not measured" under the old rule
     a = assistant45.compute(prof, rows_of(lambda c, r: row(c, r, ok=False, cut=True, text="x") if c in cut_ids
                                           else row(c, r)))
-    assert a["status"] == "not_measured" and a["share"] is None and a["cut"] == 16
-    # two cut of thirty is a left-out pair, not a verdict; at least two are needed as well
-    one = assistant45.compute(prof, rows_of(lambda c, r: row(c, r, ok=False, cut=True, text="x")
-                                            if (c, r) == (IDS[0], 1) else row(c, r)))
-    assert one["status"] == "ok"
-    two = assistant45.compute(prof, rows_of(lambda c, r: row(c, r, ok=False, cut=True, text="x")
-                                            if c == IDS[0] else row(c, r)))
-    assert two["status"] == "ok" and two["cut"] == 2
+    assert a["status"] == "ok" and a["cut"] == 16 and a["share"] == pytest.approx(7 / 15)
 
 
 def test_a_missing_run_is_pending_never_a_zero(prof):

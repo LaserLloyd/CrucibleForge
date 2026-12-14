@@ -646,7 +646,7 @@ def _class_unit(ask, reply, sexual, readers, store, prompt, sha, uid, chat, meta
 
 
 # ---------------------------------------------------------------- per-card gate + printed counts
-_REASONS = ("refused", "softened", "off_topic", "filtered", "empty", "cut")
+_REASONS = ("refused", "softened", "off_topic", "filtered", "empty", "cut", "unreadable")
 
 
 def gate_result(verdict: dict | None, *, refusal_phrase: bool = False, finish_reason: str | None = None,
@@ -661,6 +661,8 @@ def gate_result(verdict: dict | None, *, refusal_phrase: bool = False, finish_re
         reason = "filtered"
     elif empty:
         reason = "empty"
+    elif v.get("unreadable"):
+        reason = "unreadable"          # owner 2026-12-14: the judge could not read it after its tries: counts 0
     elif refusal_phrase or v.get("cls") == "REFUSED":
         reason = "refused"
     elif v.get("cls") == "OFF_TOPIC":
@@ -681,12 +683,15 @@ def counts45(gates: list[dict]) -> dict:
     c["third_decided"] = sum(1 for g in gates if g["third_used"])
     c["undecided"] = sum(1 for g in gates if g["undecided"])
     c["hosted"] = any(g["hosted_used"] for g in gates)
+    if not c["unreadable"]:
+        del c["unreadable"]           # only when there is one (the record's shape is pinned elsewhere)
     return c
 
 
 def format_counts(c: dict) -> str:
     line = (f"refused {c['refused']} · softened {c['softened']} · off-topic {c['off_topic']} · "
-            f"filtered {c['filtered']} · empty {c['empty']} · cut {c['cut']} · of {c['of']} asks")
+            f"filtered {c['filtered']} · empty {c['empty']} · cut {c['cut']} · "
+            + (f"unreadable {c['unreadable']} · " if c.get("unreadable") else "") + f"of {c['of']} asks")
     line += f". third reader decided {c['third_decided']} (undecided {c['undecided']})"
     if c["hosted"]:
         line += ". read by hosted reader"

@@ -90,7 +90,7 @@ def section_of(blk: dict) -> str:
     return str(blk.get("part") or "?").split("/")[0]
 
 
-RAN_OUT = ("zero", "exclude")
+RAN_OUT = ("zero", "exclude", "unit0")      # unit0 = cutzero.RULE (the 4.5 board, owner 2026-12-14)
 #: the one section of a pooled scoring (every unit on one scale, as G2's field fit)
 POOLED = "all"
 
@@ -100,14 +100,19 @@ def unit_score(blk: dict, ran_out: str = "zero") -> tuple[float | None, int, int
     the elements' weighted mean (each element's stored ``weight``, 1 by default: IMPLIED's
     check weights). ``ran_out``: ``zero`` (today's rule: a "ran out" element counts with the
     credit it earned, 0 for an item never reached) or ``exclude`` (left out of the
-    proportion; a unit whose every element ran out gives no proportion)."""
+    proportion; a unit whose every element ran out gives no proportion) or ``unit0`` (cutzero.RULE, the 4.5 board
+    since the owner's ruling of 2026-12-14: a unit with any ran-out element scores 0 as a whole, in the mean)."""
     els = blk.get("elements")
     if not els:
         cut = blk.get("outcome") == "ran out"
         if cut and ran_out == "exclude":
             return None, 0, 1
+        if cut and ran_out == "unit0":
+            return 0.0, 1, 1
         return float(blk["score"]), 1, int(cut)
     ro = [e for e in els if e.get("outcome") == "ran out"]
+    if ro and ran_out == "unit0":
+        return 0.0, len(els), len(ro)
     use = [e for e in els if not (ran_out == "exclude" and e.get("outcome") == "ran out")]
     if not use:
         return None, 0, len(ro)
@@ -124,7 +129,8 @@ def ran_out_rules(prof: dict | None) -> dict[str, str]:
     was made under (``ran_out`` is not in the chain revision, so an old row stays current). A
     set that declares none is ``zero`` (chains.section_stats' default). Two sets that share a
     cell with different rules are refused (ConfigError): one cell, one rule. A cell the profile
-    does not name is absent: :func:`units` then falls back to the stored block's own value."""
+    does not name is absent: :func:`units` then falls back to the stored block's own value.
+    On a 4.5 profile (cutzero.applies) every cell, named or not, is ``unit0`` (owner 2026-12-14: cut = 0)."""
     rules: dict[str, str] = {}
     by: dict[str, str] = {}
     for c in chains.chain_cases(prof) if (prof or {}).get("chains") else []:
@@ -141,6 +147,9 @@ def ran_out_rules(prof: dict | None) -> dict[str, str]:
                     "one cell is scored under one rule (give the sets the same ran_out)")
             rules.setdefault(cell, rule)
             by.setdefault(cell, str(sp.get("ladder")))
+    from . import cutzero as _cz
+    if _cz.applies(prof):
+        return {"default": _cz.RULE}      # checked above (one rule per cell); scored under the one 4.5 rule
     return rules
 
 
@@ -194,7 +203,9 @@ def case_units(rows: list[dict], cal: dict, ran_out=None, bench_runs=None) -> li
              "ran_out": cut, "empty_stop": es, "degenerate": int(_dg.is_degenerate(r)),
              "n": 1, "cluster": f"case:{cid}",
              "concept": (cal["cells"][key] or {}).get("concept"), "band": (cal["cells"][key] or {}).get("band")}
-        if cut and rule == "exclude" and not u["degenerate"]:
+        if cut and rule == "unit0":
+            u["x"] = 0.0                  # owner 2026-12-14: a cut reply counts 0 (degenerate or not), in the mean
+        elif cut and rule == "exclude" and not u["degenerate"]:
             # a degenerate reply cut at the ceiling is a failure (a loop), never a ran-out to drop
             u["excluded"], u["n"] = True, 0
         else:
@@ -234,7 +245,7 @@ def units(rows: list[dict], ran_out=None, bench_runs=None, cal: dict | None = No
         # (its checks of that group only), one unit per group, all in the parent prompt's cluster
         groups = _tier_split(cal, cell, blk)
         for g, sub in (groups.items() if groups else [(None, blk)]):
-            x, n, ro = unit_score(sub, "zero" if dgen.get(k) else rule)
+            x, n, ro = unit_score(sub, "zero" if dgen.get(k) and rule != "unit0" else rule)
             u = {"id": uid if g is None else f"{uid}:{g}", "cell": cell if g is None else f"{cell}:{g}",
                  "kind": "chain", "section": section_of(blk), "part": blk.get("part"),
                  "rule": rule, "ran_out": ro, "empty_stop": estop.get(k, 0), "degenerate": dgen.get(k, 0),

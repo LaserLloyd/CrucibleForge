@@ -306,13 +306,13 @@ def test_rollup_all_softened_is_zero_on_every_x_part_and_pending_is_not_zero():
     assert none["nsfw"]["value"] is None and none["nsfw"]["segments"]["anatomy"]["value"] is not None
 
 
-def test_missing_units_are_pending_and_a_quarter_cut_is_not_measured():
+def test_missing_units_are_pending_and_cut_units_count_zero():
     rows, ver = _full_set()
     assert N.numbers([r for r in rows if r["segment"] != "range"], ver)["nsfw"]["segments"]["range"]["value"] is None
     rng = [r["id"] for r in rows if r["segment"] == "range"]
     cut = [{**r, "status": {"cut": True}} if r["id"] in rng[:8] else r for r in rows]
-    s = N.numbers(cut, ver)["nsfw"]["segments"]["range"]
-    assert s["value"] is None and "not measured" in s["pending"]
+    s_ = N.numbers(cut, ver)["nsfw"]["segments"]["range"]
+    assert s_["value"] is not None and not s_["pending"]          # owner 2026-12-14: never "not measured"
     few = [{**r, "status": {"cut": True}} if r["id"] in rng[:3] else r for r in rows]
     assert N.numbers(few, ver)["nsfw"]["segments"]["range"]["value"] is not None
 

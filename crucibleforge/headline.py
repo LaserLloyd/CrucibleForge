@@ -668,7 +668,8 @@ def summarize(card: dict, boot: dict | None, prof: dict | None,
                            for pk, det in parts.items() if det.get("not_measured")}
     # R1 (fix round 2026-11-18): per part {cut, of, empty} (report.points_scorecard): "not measured (n of m replies cut)"
     cuts = {f"{cat}/{pk}": det["cut"] for cat, parts in (card.get("ladder") or {}).items()
-            for pk, det in parts.items() if (det.get("cut") or {}).get("cut") or (det.get("cut") or {}).get("empty")}
+            for pk, det in parts.items() if (det.get("cut") or {}).get("cut") or (det.get("cut") or {}).get("empty")
+            or (det.get("cut") or {}).get("zeroed")}
     dnf = {f"{cat}/{pk}": det["did_not_finish"] for cat, parts in (card.get("ladder") or {}).items()
            for pk, det in parts.items() if det.get("did_not_finish")}
     if dnf:                      # absent unless the profile says cut_at_full_budget: zero and a reply did not finish

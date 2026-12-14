@@ -12,7 +12,9 @@ reason ``error`` after at least MIN_ATTEMPTS stored error rows, none of them a p
 the model side's answer, scored by its own rule, never a forfeit): kind ``no_answer``. Since the owner's
 standardised ruling (2026-11-27) a job the judge still cannot grade after one judge re-run (MISSING with a judge-gap
 reason, JUDGE_GAPS) can be declared too, with ``--after-rejudge``: kind ``ungradable``, recording the job's stored row
-count and finish reasons (status fields only, never text).
+count and finish reasons (status fields only, never text). Since the owner's ruling of 2026-12-14 ("mark anything cut
+off as 0") a job the context window cut (MISSING with reason ``ctx_short``) can be declared with ``--after-rerun`` once
+its one re-run was made and it is still cut: kind ``cut``.
 
 With a record on file the report scores that job exactly as a failed answer (report._forfeit_failed, applied where
 the board reads its rows, report.board_view: grade fail, 0 points, every check failed, and on a Fixes unit the bug-fix
@@ -39,12 +41,18 @@ FILENAME = "forfeits.json"
 NO_ANSWER = "no_answer"
 #: ... or a job whose answer the judge could not grade after a second pass (MISSING with a judge-gap reason)
 UNGRADABLE = "ungradable"
+#: ... or a job whose prompt did not fit the context window, still cut after its one re-run (MISSING, ``ctx_short``)
+CUT = "cut"
+#: the missing reason a context-window cut has (scoring45.job_missing_reason)
+CUT_REASONS = ("ctx_short",)
+#: a cut job is zeroed only when it is stored from at least this many bench runs: the first run and its one re-run
+MIN_CUT_RUNS = 2
 #: the judge-gap reasons scoring45.job_missing_reason can return (scoring45._row_judge_gap): a judged row with no
 #: verdict at all, or one whose verdict could not be read. Every other reason (ctx_short, empty, content_filter) is
-#: neither kind and is never a forfeit.
+#: no judge gap; ``ctx_short`` is the CUT kind; empty and content_filter are never a forfeit.
 JUDGE_GAPS = ("unjudged", "judge_failed")
 #: the missing reason each kind applies to
-REASONS = {NO_ANSWER: ("error",), UNGRADABLE: JUDGE_GAPS}
+REASONS = {NO_ANSWER: ("error",), UNGRADABLE: JUDGE_GAPS, CUT: CUT_REASONS}
 #: stored error rows a job needs before it can be declared a forfeit
 MIN_ATTEMPTS = 3
 #: the row key (and _counted_failed reason) a forfeited job's rows carry in memory
@@ -163,6 +171,8 @@ def note(forfeits: list[dict]) -> str | None:
     def why(f: dict) -> str:
         if kind_of(f) == UNGRADABLE:
             return "the judge could not grade the answer after a second pass"
+        if kind_of(f) == CUT:
+            return "the prompt did not fit the context window, also after a re-run"
         return f"the provider never answered in {f.get('attempts') or 'several'} tries"
 
     if n == 1:
@@ -197,7 +207,8 @@ def _job_rows(folder: Path, label: str, case_id: str, repeat: int) -> list[dict]
         return []
     csv.field_size_limit(1 << 30)
     with open(p, newline="", encoding="utf-8") as fh:
-        return [{"finish_reason": r.get("finish_reason") or "", "grade": r.get("grade") or ""}
+        return [{"finish_reason": r.get("finish_reason") or "", "grade": r.get("grade") or "",
+                 "bench_run_id": r.get("bench_run_id") or ""}
                 for r in csv.DictReader(fh)
                 if r.get("model_label") == label and r.get("case_id") == case_id
                 and _norm_repeat(r.get("repeat")) == repeat]
@@ -222,12 +233,15 @@ def missing_reason(label: str, cfg: dict | None, case_id: str, repeat: int) -> s
 
 
 def declare(folder: Path, label: str, case_id: str, repeat: int, reason: str, cfg: dict | None,
-            undo: bool = False, now: str | None = None, after_rejudge: bool = False) -> tuple[int, str]:
+            undo: bool = False, now: str | None = None, after_rejudge: bool = False,
+            after_rerun: bool = False) -> tuple[int, str]:
     """(exit code, one line). Writes or removes the record; refuses (exit 1) when the job does not qualify.
 
     - no answer (MISSING, reason ``error``): at least MIN_ATTEMPTS stored error rows, none a policy block;
     - ungradable (MISSING with a judge-gap reason, JUDGE_GAPS): only with ``after_rejudge`` (the caller says one
-      judge re-run was made); the reason is checked here, now, either way."""
+      judge re-run was made); the reason is checked here, now, either way;
+    - cut (MISSING with reason ``ctx_short``): only with ``after_rerun`` (the caller says the job's one re-run was made
+      and finished; owner 2026-12-14: a cut answer counts as 0 after that re-run)."""
     folder = Path(folder)
     recs = load(folder)
     k = key_of(case_id, repeat)
@@ -243,12 +257,33 @@ def declare(folder: Path, label: str, case_id: str, repeat: int, reason: str, cf
     if not (reason or "").strip():
         return 1, "forfeit: --reason is required (say why, in plain words)"
     errs = _error_attempts(folder, label, case_id, repeat)
+    why = missing_reason(label, cfg, case_id, repeat)
+    stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if why in CUT_REASONS:
+        if not after_rerun:
+            return 1, (f"forfeit refused: {job} is MISSING with reason {why!r} (the context window cut it): give it "
+                       "its one re-run first, then pass --after-rerun")
+        stored = _job_rows(folder, label, case_id, repeat)
+        runs = {r["bench_run_id"] for r in stored if r["bench_run_id"]}
+        if len(runs) < MIN_CUT_RUNS:
+            return 1, (f"forfeit refused: {job} is stored from {len(runs)} run(s); a cut job counts as 0 only after its "
+                       f"re-run is stored too (at least {MIN_CUT_RUNS} runs)")
+        fins: dict[str, int] = {}
+        for r in stored:
+            fins[r["finish_reason"] or "none"] = fins.get(r["finish_reason"] or "none", 0) + 1
+        rec = {"model": label, "case_id": case_id, "repeat": repeat, "kind": CUT, "reason": reason.strip(),
+               "declared": stamp, "missing_reason": why, "stored_rows": len(stored),
+               "finish_reasons": dict(sorted(fins.items())), "attempts": []}
+        _write(folder, recs + [rec])
+        return 0, (f"forfeit recorded: {job} ({why}) counts as a failed answer "
+                   f"(after its re-run; record in {path(folder)})")
+    if after_rerun:
+        return 1, (f"forfeit refused: --after-rerun is for a job the context window cut; {job} is "
+                   + (f"MISSING with reason {why!r}" if why else "not MISSING (it is scored)"))
     if not after_rejudge:
         refused = _no_answer_guard(job, errs)
         if refused:
             return 1, refused + "; for a job the judge could not grade, re-run the judge once and pass --after-rejudge"
-    why = missing_reason(label, cfg, case_id, repeat)
-    stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
     if why == "error":
         refused = _no_answer_guard(job, errs)
         if refused:

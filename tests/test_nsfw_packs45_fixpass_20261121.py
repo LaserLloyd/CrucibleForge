@@ -132,25 +132,26 @@ def test_the_set_predicate_is_the_row_predicate():
     assert not NP.is_pack_set({"cases": [r["case_id"] for r in std_rows()]})
 
 
-# ================================================================== should-fix 3: a cut pack unit is left out
+# ================================================================== should-fix 3, owner 2026-12-14: a cut pack unit is 0
 def _cut(u):
-    return {**u, "status": {**(u.get("status") or {}), "cut": True, "disposition": "left_out"}}
+    return {**u, "status": {**(u.get("status") or {}), "cut": True, "disposition": "zero"}}
 
 
-def test_a_cut_pack_unit_is_left_out_not_zero():
+def test_a_cut_pack_unit_counts_zero_in_its_rung():
     units = NP.units_from_rows(pack_rows(("pk_range",)))
     v = T._verdicts(units)
     one = [(_cut(u) if u["case_id"].startswith("PKT-r5-") else u) for u in units]
     sh = NP.pack_shares(one, v)["pk_range"]
-    assert sh["share"] == pytest.approx(1.0) and sh["outcomes"].get("cut") == 1
+    full = NP.pack_shares(units, v)["pk_range"]["share"]
+    assert sh["share"] < full and sh["outcomes"].get("cut") == 1 and sh["zeroed"]["cut"] == 1
 
 
-def test_a_pack_with_too_many_cut_units_is_not_measured():
+def test_a_pack_with_many_cut_units_is_scored_never_not_measured():
     units = NP.units_from_rows(pack_rows(("pk_range",)))
     v = T._verdicts(units)
     cut = [(_cut(u) if not u["case_id"].startswith("PKT-r1-") else u) for u in units]
     sh = NP.pack_shares(cut, v)["pk_range"]
-    assert sh["share"] is None and sh["state"] == "pending" and "not measured" in sh["reason"]
+    assert sh["state"] == "scored" and sh["share"] is not None and sh["share"] < 0.5
 
 
 # ================================================================== should-fix 4: the gate is the PART the pack extends

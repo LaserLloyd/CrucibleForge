@@ -110,9 +110,12 @@ def compute(prof: dict | None, rows: list[dict], missing_jobs=()) -> dict | None
            "label": b.get("label"), "items": {}}
     if not mine and not miss:
         return out
-    kept, rec = case_part_rows(mine, "exclude")
+    from . import cutzero as _cz
+    kept, rec = case_part_rows(mine, _cz.RULE if _cz.applies(prof) else "exclude")   # owner 2026-12-14: cut = 0
     calls = int((rec or {}).get("calls") or 0)
     out["cut"] = int((rec or {}).get("ran_out") or 0)
+    if (rec or {}).get("zeroed"):
+        out["zeroed"] = True              # the cut runs are in the mean at 0 (owner 2026-12-14)
     out["empty"] = int((rec or {}).get("empty") or 0)
     out["missing"] = len(miss) + max(0, expected - calls - len(miss))
     if out["missing"]:

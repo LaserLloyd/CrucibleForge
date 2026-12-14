@@ -394,14 +394,24 @@ def judge_only(profile: dict | None) -> bool:
     return d is None or str(d) == JUDGE_ONLY
 
 
-def judge_scores(rows: list[dict], records=None, *, label: str, cases: dict | None = None, units=None) -> dict:
+def judge_scores(rows: list[dict], records=None, *, label: str, cases: dict | None = None, units=None,
+                 cut_zero: bool = False, scenes: dict | None = None) -> dict:
     """{unit id: {case, segment, judge, reader: None, mean, status, reason}} of the judged long scenes with the
     judge's fact rate as the scene's score. ``records`` (any reader store) is accepted and ignored. A scene with no
-    scorable judge verdict is pending "not judged yet"."""
+    scorable judge verdict is pending "not judged yet". ``cut_zero`` (the 4.5 board, cutzero, owner 2026-12-14): a
+    scene with any reply cut at its ceiling scores 0, judged or not, with ``cut: True``."""
     cases = AG._case_map() if cases is None else cases
     units = AG.long_units(rows) if units is None else units
     out = {}
+    if cut_zero:
+        from . import cutzero as _cz
+        for uid, row in sorted(_cz.cut_units(rows, scenes if scenes is not None else SCENES).items()):
+            out[uid] = {"case": row["case_id"], "segment": SCENES.get(row["case_id"], (None, 0.0))[0],
+                        "judge": 0.0, "reader": None, "mean": 0.0, "status": "ok", "reason": None,
+                        "reader_stamp": None, "cut": True}
     for uid, row in sorted(units.items()):
+        if uid in out:
+            continue
         case = row["case_id"]
         j = AG.long_score(row, row.get("judge") or {}, cases.get(case))
         j = _rate(j)

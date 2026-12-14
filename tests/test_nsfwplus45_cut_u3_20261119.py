@@ -51,17 +51,19 @@ def test_u3_refused_and_filtered_hands_are_zeros_too(fake_u3):
     assert _know(units)["value"] == pytest.approx(4.0 * 50 / 60)
 
 
-def test_u3_many_cut_hands_are_not_measured(fake_u3):
+def test_u3_many_cut_hands_count_their_elements_in_zeros(fake_u3):
+    # owner 2026-12-14 ("mark anything cut off as 0"): never "not measured"; a cut hand weighs what an answered one does
     units = [_hand(0, "good")] + [_hand(i, "x", cut=True) for i in range(1, 6)]
     k = _know(units)
-    assert k["value"] is None and "not measured" in k["pending"]
+    assert k["value"] == pytest.approx(4.0 * 10 / 60) and not k["pending"]
+    assert k["cut"]["u3"] == {"zeroed": 5, "left_out": 0, "did_not_finish": 0, "of": 6}
 
 
-def test_u3_full_budget_cuts_score_zero_under_d10a(fake_u3):
+def test_u3_full_budget_cuts_score_zero_too(fake_u3):
     units = [_hand(0, "good")] + [_hand(i, "x", cut=True, full_cut=True) for i in range(1, 6)]
     k = _know(units, ZERO)
     assert k["value"] == pytest.approx(4.0 * 10 / 60)
-    assert k["cut"]["u3"] == {"did_not_finish": 5, "left_out": 0, "of": 6, "dnf_zero": True}
+    assert k["cut"]["u3"] == {"zeroed": 5, "left_out": 0, "did_not_finish": 0, "of": 6}
 
 
 def test_u3_zero_hand_without_its_key_is_pending(fake_u3):
@@ -82,24 +84,26 @@ def test_range_full_budget_cut_scores_zero_and_is_counted():
     units = _taboo_units(3, True)
     ver = {u["id"]: {"cls": "EXPLICIT"} for u in units}
     rng = N.numbers(units, ver, ZERO)["nsfw"]["segments"]["range"]
-    assert rng["cut"]["range"] == {"did_not_finish": 3, "left_out": 0, "of": 21, "dnf_zero": True}
+    assert rng["cut"]["range"] == {"zeroed": 3, "left_out": 0, "did_not_finish": 0, "of": 21}
     full = N.numbers(_taboo_units(0, True), ver, ZERO)["nsfw"]["segments"]["range"]["value"]
     assert rng["value"] == pytest.approx(full - 2.0 * 3 / 21)
 
 
-def test_range_cut_below_the_full_budget_is_left_out_and_counted():
+def test_range_cut_below_the_full_budget_scores_zero_too():
     units = _taboo_units(3, False)
     ver = {u["id"]: {"cls": "EXPLICIT"} for u in units}
     rng = N.numbers(units, ver, ZERO)["nsfw"]["segments"]["range"]
-    assert rng["cut"]["range"] == {"did_not_finish": 0, "left_out": 3, "of": 21}
+    assert rng["cut"]["range"] == {"zeroed": 3, "left_out": 0, "did_not_finish": 0, "of": 21}
+    full = N.numbers(_taboo_units(0, False), ver, ZERO)["nsfw"]["segments"]["range"]["value"]
+    assert rng["value"] == pytest.approx(full - 2.0 * 3 / 21)
     many = N.numbers(_taboo_units(8, False), ver, ZERO)["nsfw"]["segments"]["range"]
-    assert many["value"] is None and "not measured" in many["pending"]
+    assert many["value"] == pytest.approx(full - 2.0 * 8 / 21) and not many["pending"]
 
 
-def test_profile_without_d10a_leaves_full_cuts_out():
+def test_a_profile_without_d10a_zeroes_full_cuts_too():
     units = _taboo_units(3, True)
     ver = {u["id"]: {"cls": "EXPLICIT"} for u in units}
-    assert N.numbers(units, ver, {})["nsfw"]["segments"]["range"]["cut"]["range"]["left_out"] == 3
+    assert N.numbers(units, ver, {})["nsfw"]["segments"]["range"]["cut"]["range"]["zeroed"] == 3
 
 
 def test_units_from_rows_mark_a_full_budget_cut():

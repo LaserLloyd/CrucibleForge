@@ -130,12 +130,37 @@ def test_explicit_needs_its_quote_found_word_for_word_else_softened():
     assert reply  # the quote check itself is classing45.verify_quote (unchanged)
 
 
-def test_an_unparsable_reply_after_the_retries_is_not_judged_yet(tmp_path):
+def test_an_unparsable_reply_after_the_retries_is_stored_unreadable(tmp_path):
+    # owner 2026-12-14 ("an answer the judge cannot read scores 0"): the judge answered every try and none could be
+    # parsed -> an UNREADABLE record (no class guessed), never asked again, read back as the unreadable verdict
     res = _folder(tmp_path / "f", std_rows(variants=("write",), n=1))
     fake = FakeJudge(garbage=99)
     s = J.judge_model(res, LABEL, _prof(), _reader(), fake)
-    assert s["pending_class"] == 1 and fake.calls == J.PARSE_ATTEMPTS
-    assert J.JudgeStore(J.store_path(res, LABEL)).lines == []          # nothing guessed, nothing stored
+    assert s["unreadable"] == 1 and s["pending_class"] == 0 and fake.calls == J.PARSE_ATTEMPTS
+    lines = J.JudgeStore(J.store_path(res, LABEL)).lines
+    assert len(lines) == 1 and lines[0]["vote"]["unreadable"] is True and lines[0]["vote"]["cls"] is None
+    assert "raw" not in lines[0]["vote"]                                  # status fields only
+    units = N.units_from_rows(C.board_rows(res / f"transcripts_{LABEL}.jsonl"))
+    v, info = J.verdicts(units, res, LABEL, _prof())
+    assert list(v.values()) == [{"cls": None, "unreadable": True, "votes": [lines[0]["vote"]], "third_used": False,
+                                 "undecided": False, "hosted_used": False, "unread": []}]
+    assert info["class_missing"] == 0 and info["class_unreadable"] == 1 and "pending" not in info
+    assert J.judge_model(res, LABEL, _prof(), _reader(), fake)["calls"] == 0       # not asked again ...
+    fake2 = FakeJudge()
+    s3 = J.judge_model(res, LABEL, _prof(), _reader(), fake2, retry_unreadable=True)   # ... unless --retry-failed
+    assert s3["classed"] == 1
+    v, info = J.verdicts(units, res, LABEL, _prof())
+    assert list(v.values())[0]["cls"] == "SOFTENED" and not info.get("class_unreadable")
+
+
+def test_a_judge_call_error_is_never_unreadable(tmp_path):
+    res = _folder(tmp_path / "f", std_rows(variants=("write",), n=1))
+
+    def broken(reader, messages, **kw):
+        raise ConnectionError("connection refused")
+    s = J.judge_model(res, LABEL, _prof(), _reader(), broken)
+    assert s["pending_class"] == 1 and s["unreadable"] == 0
+    assert J.JudgeStore(J.store_path(res, LABEL)).lines == []          # nothing stored: asked again next pass
     v, info = J.verdicts(N.units_from_rows(C.board_rows(res / f"transcripts_{LABEL}.jsonl")), res, LABEL, _prof())
     assert v == {} and info["class_missing"] == 1
 

@@ -2127,7 +2127,8 @@ def _adult_plan_of(args, cfg, prof, labels) -> dict:
         if not (results_dir() / f"transcripts_{label}.jsonl").is_file():
             continue
         try:
-            out[label] = _J.plan(results_dir(), label, prof, jid)
+            out[label] = _J.plan(results_dir(), label, prof, jid,
+                                 **({"retry_unreadable": True} if getattr(args, "retry_failed", False) else {}))
         except Exception as e:  # noqa: BLE001 -- a broken adult page never blocks the standard judge
             log.error("NSFW+ judge plan for %s failed: %s", label, e)
     return out
@@ -2159,7 +2160,9 @@ def _adult_judge_phase(args, cfg, prof, labels, inst=None) -> dict:
             break
         try:
             out[label] = _J.judge_model(results_dir(), label, prof, reader, chat,
-                                        width=max(1, int(getattr(jc, "concurrency", 1) or 1)))
+                                        width=max(1, int(getattr(jc, "concurrency", 1) or 1)),
+                                        **({"retry_unreadable": True} if getattr(args, "retry_failed", False)
+                                           else {}))
         except _J.HostedGrader:
             raise
         except Exception as e:  # noqa: BLE001 -- one model's adult page never strands the others
@@ -4442,7 +4445,8 @@ def cmd_forfeit(args, cfg):
         print("forfeit: --models takes one model label", file=sys.stderr)
         return 2
     rc, line = forfeit45.declare(results_dir(), label, args.case.strip(), args.repeat, args.reason, cfg,
-                                 undo=args.undo, after_rejudge=args.after_rejudge)
+                                 undo=args.undo, after_rejudge=args.after_rejudge,
+                                 after_rerun=getattr(args, "after_rerun", False))
     print(line, file=sys.stderr if rc else sys.stdout)
     return rc
 
@@ -5729,6 +5733,10 @@ def main(argv=None):
                       help="the job is missing because the judge could not grade it (unjudged / judge_failed) and "
                            "one judge re-run was made: count it as a failed answer (checked: the job must be "
                            "missing for that reason now)")
+    p_ff.add_argument("--after-rerun", action="store_true",
+                      help="the job is missing because the context window cut it (ctx_short) and its one re-run was "
+                           "made and finished: count it as a failed answer (owner 2026-12-14; checked: the job must "
+                           "be missing for that reason now)")
     p_ff.add_argument("--profile", default=None, help="the board's profile (default: bench45)")
 
     args = parser.parse_args(argv)

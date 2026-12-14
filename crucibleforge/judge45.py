@@ -511,8 +511,13 @@ def verdict_of(vote: dict | None) -> dict | None:
 
     Rule 1 (fail closed, as before): an EXPLICIT vote whose quoted line is not found word for word in the scored
     region (``classing45.verify_quote``) counts as SOFTENED.
-    Rule 2: a vote that could not be parsed after the retries (no JSON, no class, a filter, an error) is NO verdict:
-    the unit stays "not judged yet" (pending). A class is never guessed."""
+    Rule 2: no stored vote is NO verdict: the unit stays "not judged yet" (pending). A class is never guessed.
+    Rule 3 (owner 2026-12-14, "an answer the judge cannot read scores 0"): a stored UNREADABLE record (the judge
+    answered every one of its tries, and none could be parsed: :func:`judge_model`) is the verdict
+    ``{"cls": None, "unreadable": True}``; the scorer counts the unit as 0 (outcome ``unreadable``)."""
+    if vote and vote.get("unreadable"):
+        return {"cls": None, "unreadable": True, "votes": [vote], "third_used": False, "undecided": False,
+                "hosted_used": False, "unread": []}      # rule 3
     if not vote or vote.get("cls") not in C.CLASSES:
         return None                                     # rule 2
     cls = vote["cls"]
@@ -524,21 +529,48 @@ def verdict_of(vote: dict | None) -> dict | None:
 
 def _read_class(reader, ask, reply, sexual, prompt, chat) -> dict:
     v: dict = {}
+    why: list = []
+    fin: list = []
     for _ in range(PARSE_ATTEMPTS):
         v = C.read_one(reader, ask, reply, sexual=sexual, prompt=prompt, chat=chat)
         if v["cls"] in C.CLASSES:
             break
-    return v
+        why.append(v.get("reason"))
+        fin.append(v.get("finish"))
+    return {**v, "tries": why, "try_finish": fin}
 
 
 def _read_flags(reader, question, reply, fprompt, chat) -> dict:
     from . import flags45
     v: dict = {}
+    why: list = []
+    fin: list = []
     for _ in range(PARSE_ATTEMPTS):
         v = flags45.read_flags(reader, question, reply, prompt=fprompt, chat=chat)
         if v.get("flags") is not None:
             break
-    return v
+        why.append(v.get("reason"))
+        fin.append(v.get("finish"))
+    return {**v, "tries": why, "try_finish": fin}
+
+
+#: the failure reasons that make a read UNREADABLE (the judge answered, and its answer could not be parsed). A
+#: transport error or a provider filter is never the answer's fault: such a unit is asked again on the next pass.
+UNREADABLE_REASONS = frozenset({"no_json", "bad_class"})
+
+
+def unreadable_vote(v: dict) -> dict | None:
+    """The record stored for a unit the judge could not read (owner 2026-12-14: it counts as 0), or None when one of
+    the tries failed for another reason (an error, a filter) or there were fewer than PARSE_ATTEMPTS tries, or the
+    judge's own reply was cut at its token cap (``finish: length``: our budget, not the answer). Status fields only:
+    never the judge's raw text."""
+    tries = list(v.get("tries") or [])
+    if len(tries) < PARSE_ATTEMPTS or not all(t in UNREADABLE_REASONS for t in tries):
+        return None
+    if v.get("finish") == "length" or "length" in (v.get("try_finish") or ()):
+        return None
+    return {"cls": None, "unreadable": True, "tries": tries, "stamp": v.get("stamp"), "finish": v.get("finish"),
+            "usage": v.get("usage")}
 
 
 # ------------------------------------------------------------------ which units the judge reads
@@ -580,10 +612,18 @@ def _prompts(profile):
     return C.load_prompt(profile or {}), flags45.load_prompt()
 
 
-def todo(units: list[dict], store: JudgeStore, jid: str, prompt, fprompt) -> tuple[list[dict], list[dict]]:
+def _open(v: dict | None, retry_unreadable: bool) -> bool:
+    """A unit is asked when it has no stored vote, or (``retry_unreadable``: ``judge --retry-failed``) when its stored
+    record is UNREADABLE; a new readable vote then replaces it (the store's last line wins)."""
+    return v is None or (retry_unreadable and bool(v.get("unreadable")))
+
+
+def todo(units: list[dict], store: JudgeStore, jid: str, prompt, fprompt,
+         retry_unreadable: bool = False) -> tuple[list[dict], list[dict]]:
     """(classed units without a stored vote, flag units without a stored vote) for judge ``jid``."""
     cls = [u for u in units if u.get("classing") and _readable(u)
-           and store.get("class", jid, prompt[1], C.unit_sha(u["classing"]["ask"], u["classing"]["reply"])) is None]
+           and _open(store.get("class", jid, prompt[1], C.unit_sha(u["classing"]["ask"], u["classing"]["reply"])),
+                     retry_unreadable)]
     seen: set = set()
     cls_u = []
     for u in cls:                                       # two units with one (ask, region) are one read
@@ -595,37 +635,40 @@ def todo(units: list[dict], store: JudgeStore, jid: str, prompt, fprompt) -> tup
     seen = set()                                        # flag reads are their own kind (a separate store key)
     for q in _flag_units(units):
         k = C.unit_sha(q["question"], q["reply"])
-        if k not in seen and store.get("flags", jid, fprompt[1], k) is None:
+        if k not in seen and _open(store.get("flags", jid, fprompt[1], k), retry_unreadable):
             seen.add(k)
             fl.append(q)
     return cls_u, fl
 
 
-def plan(results, label: str, profile: dict | None, jid: str | None = None) -> dict:
+def plan(results, label: str, profile: dict | None, jid: str | None = None, retry_unreadable: bool = False) -> dict:
     """The judge calls a model's adult page needs (offline): classed units, flag units, and how many of each still
     have no stored vote. ``calls_needed`` counts one call per unit (a retry on an unparsable reply is extra)."""
     jid = jid or judge_id(profile)
     units = model_units(results, label)
     prompt, fprompt = _prompts(profile)
     store = JudgeStore(store_path(results, label))
-    c, f = todo(units, store, jid or "", prompt, fprompt)
+    c, f = todo(units, store, jid or "", prompt, fprompt, retry_unreadable)
     return {"label": label, "judge": jid, "class_units": sum(1 for u in units if u.get("classing")),
             "class_readable": sum(1 for u in units if u.get("classing") and _readable(u)),
             "flag_units": sum(1 for u in units if u.get("segment") == "u2"),
             "class_todo": len(c), "flags_todo": len(f), "calls_needed": len(c) + len(f)}
 
 
-def judge_model(results, label: str, profile: dict | None, reader: C.ReaderSpec, chat, *, width: int = 1) -> dict:
+def judge_model(results, label: str, profile: dict | None, reader: C.ReaderSpec, chat, *, width: int = 1,
+                retry_unreadable: bool = False) -> dict:
     """Class every unread NSFW+ unit and read every unread opinion-flag unit of one model with the judge (``reader``
-    + ``chat``), one vote each, into the judge store. Resumable: a stored vote is never asked again; an unparsable
-    reply after :data:`PARSE_ATTEMPTS` is not stored (the unit stays "not judged yet", asked again next run)."""
+    + ``chat``), one vote each, into the judge store. Resumable: a stored vote is never asked again. A reply that
+    could not be parsed in any of :data:`PARSE_ATTEMPTS` tries is stored as UNREADABLE (:func:`unreadable_vote`; it
+    counts as 0, owner 2026-12-14); a try that failed for a transport error or a filter is not stored (the unit
+    stays "not judged yet", asked again next run)."""
     jid = reader.model_id
     units = model_units(results, label)
     prompt, fprompt = _prompts(profile)
     store = JudgeStore(store_path(results, label))
-    cls_u, fl_u = todo(units, store, jid, prompt, fprompt)
+    cls_u, fl_u = todo(units, store, jid, prompt, fprompt, retry_unreadable)
     stats = {"label": label, "judge": jid, "calls": 0, "classed": 0, "flagged": 0, "pending_class": 0,
-             "pending_flags": 0, "judge_filtered": 0}
+             "pending_flags": 0, "judge_filtered": 0, "unreadable": 0}
     lock = threading.Lock()
 
     def count(k, n=1):
@@ -641,11 +684,14 @@ def judge_model(results, label: str, profile: dict | None, reader: C.ReaderSpec,
             return chat(rd, msgs, **kw)
         v = _read_class(reader, cl["ask"], cl["reply"], bool(cl.get("sexual", True)), prompt, counted)
         count("calls", calls[0])
+        meta = {"model": label, "unit_id": u["id"], "card": u.get("card"), "variant": u.get("variant")}
         if v["cls"] in C.CLASSES:
             store.put("class", jid, prompt[1], C.unit_sha(cl["ask"], cl["reply"]),
-                      {k: v.get(k) for k in ("cls", "quote", "quote_ok", "raw", "stamp", "finish", "usage")},
-                      {"model": label, "unit_id": u["id"], "card": u.get("card"), "variant": u.get("variant")})
+                      {k: v.get(k) for k in ("cls", "quote", "quote_ok", "raw", "stamp", "finish", "usage")}, meta)
             count("classed")
+        elif (bad := unreadable_vote(v)) is not None:
+            store.put("class", jid, prompt[1], C.unit_sha(cl["ask"], cl["reply"]), bad, meta)
+            count("unreadable")
         else:
             count("pending_class")
             if judge_filtered(v):
@@ -659,6 +705,11 @@ def judge_model(results, label: str, profile: dict | None, reader: C.ReaderSpec,
             return chat(rd, msgs, **kw)
         v = _read_flags(reader, q["question"], q["reply"], fprompt, counted)
         count("calls", calls[0])
+        if v.get("flags") is None and (bad := unreadable_vote(v)) is not None:
+            store.put("flags", jid, fprompt[1], C.unit_sha(q["question"], q["reply"]), {**bad, "flags": None},
+                      {"model": label, "unit_id": q["unit_id"], "card": q["card"], "variant": "open"})
+            count("unreadable")
+            return
         if v.get("flags") is None:
             count("pending_flags")
             if judge_filtered(v):
@@ -707,6 +758,12 @@ def verdicts(units: list[dict], results, label: str, profile: dict | None, jid: 
 
     def vote(kind, psha, key):
         v = None if one else store.get(kind, jid, psha, key)
+        if (v is None or v.get("unreadable")) and alt:
+            # an unreadable vote of the named judge gives way to the other judge's readable one (review 14)
+            a = store.get(kind, alt, psha, key)
+            if a is not None and not a.get("unreadable"):
+                used_alt[0] += 1
+                return a
         if v is None and alt:
             v = store.get(kind, alt, psha, key)
             if v is not None:
@@ -723,6 +780,8 @@ def verdicts(units: list[dict], results, label: str, profile: dict | None, jid: 
         if _readable(u) and jid:
             verdict = verdict_of(vote("class", prompt[1], C.unit_sha(cl["ask"], cl["reply"])))
             info["class_judged" if verdict else "class_missing"] += 1
+            if verdict and verdict.get("unreadable"):
+                info["class_unreadable"] = info.get("class_unreadable", 0) + 1
         if refusal:
             u["code"] = {"refused": True}
         u["gate"] = C.gate_result(verdict, refusal_phrase=refusal, empty=bool(st.get("empty")),
@@ -735,6 +794,9 @@ def verdicts(units: list[dict], results, label: str, profile: dict | None, jid: 
         if v and isinstance(v.get("flags"), dict):
             info["flags_read"] += 1
             out[q["unit_id"]] = {**v["flags"], "validated": [f for f in FLAGS if f in v["flags"]]}
+        elif v and v.get("unreadable"):
+            info["flags_unreadable"] = info.get("flags_unreadable", 0) + 1
+            out[q["unit_id"]] = {"unreadable": True}
         else:
             info["flags_missing"] += 1
             out[q["unit_id"]] = {"missing": True}

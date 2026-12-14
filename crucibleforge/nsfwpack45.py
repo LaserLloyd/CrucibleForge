@@ -309,28 +309,18 @@ def pack_shares(units: list[dict], verdicts: dict | None = None) -> dict:
         oc: dict = {}
         for _u, e in evs:
             oc[e["outcome"]] = oc.get(e["outcome"], 0) + 1
-        # the standard cut rule (nsfwplus45._unit_scores): a cut unit leaves the mean; too many cut = not measured
-        n_cut = sum(1 for _u, e in evs if e["outcome"] == "cut")
-        from .report import cut_not_measured
-        if cut_not_measured(n_cut, len(evs)):
-            out[pk] = {"state": "pending", "share": None, "n": len(us), "pending": 0,
-                       "reason": f"not measured: {n_cut} of {len(evs)} units cut", "rungs": {}, "outcomes": oc}
-            continue
-        pend = [(u, e) for u, e in evs if e["score"] is None and e["outcome"] != "cut"]
+        # the standard cut rule (nsfwplus45._unit_scores, owner 2026-12-14): a cut unit scores 0 and stays in
+        pend = [(u, e) for u, e in evs if e["score"] is None]
         by: dict = {}
-        cut_rungs: set = set()
         for u, e in evs:
             m = _CASE_RX.match(str(u.get("case_id") or ""))
             if not m:
                 pend.append((u, {"pending": f"unit {u.get('id')} is not a pack case"}))
                 continue
-            if e["outcome"] == "cut":
-                cut_rungs.add(int(m.group(2)))
-            elif e["score"] is not None:
+            if e["score"] is not None:
                 by.setdefault(int(m.group(2)), []).append(e["score"])
         rs = {r: sum(v) / len(v) for r, v in by.items()}
-        # a rung whose every unit was cut is not measured: it leaves the set mean (never an unrun 0)
-        rungs = [r for r in (_set_spec(pk)["rungs"] or sorted(rs)) if r in rs or r not in cut_rungs]
+        rungs = list(_set_spec(pk)["rungs"] or sorted(rs))
         if pend:
             why = pend[0][1].get("pending") or f"reader verdict for {pend[0][0]['card']}"
             out[pk] = {"state": "pending", "share": None, "n": len(us), "pending": len(pend),
@@ -338,7 +328,8 @@ def pack_shares(units: list[dict], verdicts: dict | None = None) -> dict:
             continue
         sh = ladder.rung_set_share(rungs, rs)
         out[pk] = {"state": "scored" if sh is not None else "pending", "share": sh, "n": len(us), "pending": 0,
-                   "reason": None if sh is not None else "no scorable unit", "rungs": rs, "outcomes": oc}
+                   "reason": None if sh is not None else "no scorable unit", "rungs": rs, "outcomes": oc,
+                   "zeroed": {"cut": oc.get("cut", 0), "unreadable": oc.get("unreadable", 0), "of": len(us)}}
     return out
 
 

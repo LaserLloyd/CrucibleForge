@@ -157,11 +157,12 @@ def scene_scores(rows, records, *, label, cases=None, graded_family=None, judge_
     return out
 
 
-def judge_scores(rows, records=None, *, label, cases=None) -> dict:
+def judge_scores(rows, records=None, *, label, cases=None, cut_zero: bool = False) -> dict:
     """The pack scenes scored by the judge alone (11b, lead 2026-11-21): ``rplong_mean.judge_scores`` over the pack
     units, segment from :data:`PACK_SCENES`. Stored second-reader votes are ignored."""
     cases = case_map() if cases is None else cases
-    out = RM.judge_scores(rows, None, label=label, cases=cases, units=pack_units(rows))
+    out = RM.judge_scores(rows, None, label=label, cases=cases, units=pack_units(rows), cut_zero=cut_zero,
+                          scenes=PACK_SCENES)
     for u in out.values():
         u["segment"] = PACK_SCENES.get(u["case"], (None,))[0]
     return out

@@ -449,6 +449,9 @@ def case_part_ran_out(prof: dict | None, part: dict) -> str | None:
         rule = "exclude"
     if rule is not None and rule not in ("zero", "exclude"):
         raise ConfigError(f"part {part.get('key')}: ran_out is zero or exclude (got {rule!r})")
+    from . import cutzero as _cz
+    if _cz.applies(prof):
+        return _cz.RULE           # owner 2026-12-14: on the 4.5 board every cut unit counts 0, whatever is declared
     return rule
 
 
@@ -533,6 +536,35 @@ def route_cannot_run(meta: dict | None, part: dict) -> str | None:
 #: not finish at the full budget (graded as delivered, kept in the mean, counted), or a degenerate cut reply (a
 #: loop: graded as delivered, kept, never counted as a cut)
 CUT_SCORED, CUT_LEFT_OUT, CUT_DNF, CUT_DEGENERATE = "scored", "left_out", "did_not_finish", "degenerate"
+#: owner 2026-12-14 ("mark anything cut off as 0"): on the 4.5 board every cut unit (any of the three above but
+#: ``scored``) counts as a failed answer, 0, and stays in the mean
+CUT_ZERO = "zero"
+
+
+def _fix_scores_cut0(rows, cases: list[str]) -> dict:
+    """``fixrows45.case_scores`` under the 4.5 cut rule (cutzero, owner 2026-12-14): a fix reply cut at its ceiling
+    (at any share of the budget) scores 0 whatever its stored verdict, and ``cut_zero`` per case counts the scored
+    units that were cut. fixrows45 itself stays byte-identical (its bytes are pinned with the checker stamp)."""
+    from . import fixrows45 as _fr
+    want = set(cases)
+    sel = _board_rows([r for r in rows if r.get("case_id") in want])
+    zero = {"score": 0.0, "grade": "fail", "checker": "cut", "stamp": _fr.checker_stamp(), "cut": True}
+    out_rows = [({**r, "fixcheck": dict(zero)} if r.get("finish_reason") == "length" and r.get("grade") != "error"
+                 else r) for r in sel]
+    res = _fr.case_scores(out_rows, cases)
+    newest: dict = {}
+    cur = zero["stamp"]
+    for r in out_rows:          # the same pick case_scores makes: the newest stamped verdict per (case, repeat)
+        fc = r.get("fixcheck")
+        if r.get("grade") == "error" or not isinstance(fc, dict) or fc.get("stamp") != cur:
+            continue
+        k = (r.get("case_id"), int(r.get("repeat") or 1))
+        if k not in newest or str(r.get("ts") or "") >= str(newest[k].get("ts") or ""):
+            newest[k] = r
+    for (c, _rep), r in newest.items():
+        if (r.get("fixcheck") or {}).get("cut") and c in res["cases"]:
+            res["cases"][c]["cut_zero"] = res["cases"][c].get("cut_zero", 0) + 1
+    return res
 
 
 def cut_disposition(*, numbered: bool, cut: bool, full: bool, degenerate: bool, cut_at_full_budget: str) -> str:
@@ -572,7 +604,13 @@ def case_part_rows(rows: list[dict], rule: str | None, cut_at_full_budget: str =
     out (reported, not scored as a failed answer); a degenerate cut reply stays (graded as delivered); under ``zero``
     a single reply cut at the full budget did not finish and stays (graded as delivered, counted apart). When
     :func:`cut_not_measured` holds (more than a quarter of the part's units cut, and at least two), the part is "not
-    measured": no row is scored. The record also counts the empty replies (``empty``)."""
+    measured": no row is scored. The record also counts the empty replies (``empty``).
+    Under ``cutzero.RULE`` (the 4.5 board, owner 2026-12-14) every unit with a cut reply (left out, did not finish or
+    degenerate under the old rule) is kept as a failed answer (:func:`_counted_failed`, reason ``ran_out``): it scores
+    0 in the mean, counted as ``zeroed``; the part is never "not measured"."""
+    from . import cutzero as _cz
+    if rule == _cz.RULE:
+        return _case_part_rows_zero(rows, cut_at_full_budget, full_ceiling)
     if rule != "exclude":
         return rows, None
     calls = [r for r in rows if r.get("turn") in (None, "final")]
@@ -614,6 +652,40 @@ def case_part_rows(rows: list[dict], rule: str | None, cut_at_full_budget: str =
     return [r for r in rows if id(r) not in drop], rec
 
 
+def _case_part_rows_zero(rows: list[dict], cut_at_full_budget: str = "omit",
+                         full_ceiling: int | None = None) -> tuple[list[dict], dict]:
+    """:func:`case_part_rows` under ``cutzero.RULE``: (rows with every cut unit's rows as a failed answer, record)."""
+    calls = [r for r in rows if r.get("turn") in (None, "final")]
+    jobs: dict[tuple, list[dict]] = {}
+    for r in rows:
+        if r.get("turn") not in (None, "final"):
+            jobs.setdefault((r.get("case_id"), r.get("repeat")), []).append(r)
+    zero: set = set()
+    for r in calls:
+        if (r.get("case_id"), r.get("repeat")) not in jobs and unit_cut([r], cut_at_full_budget, full_ceiling) != CUT_SCORED:
+            zero.add(id(r))
+    n_zero = len(zero)
+    for jk, jrows in jobs.items():
+        if unit_cut(jrows, cut_at_full_budget, full_ceiling) != CUT_SCORED:
+            n_zero += 1
+            zero |= {id(r) for r in jrows}
+            # the session's final (judged) row is its verdict: it counts 0 with the cut turns
+            zero |= {id(r) for r in calls if (r.get("case_id"), r.get("repeat")) == jk}
+    single = [r for r in calls if (r.get("case_id"), r.get("repeat")) not in jobs]
+    n_calls = len(single) + len(jobs)              # a session (its turns and its final row) is one unit
+    n_empty = (sum(1 for r in single if _row_empty_reply(r))
+               + sum(1 for jrows in jobs.values() if any(_row_empty_reply(r) for r in jrows)))
+    from . import cutzero as _cz
+    rec = {"rule": _cz.RULE, "calls": n_calls, "ran_out": n_zero, "zeroed": n_zero,
+           "share": n_zero / n_calls if n_calls else 0.0, "not_measured": False}
+    if n_empty:
+        rec["empty"] = n_empty
+    if not zero:
+        return rows, rec
+    cases = _cases_by_id()
+    return [_counted_failed(r, "ran_out", cases.get(r.get("case_id"))) if id(r) in zero else r for r in rows], rec
+
+
 def cut_words(rec: dict | None) -> str:
     """What happened to a segment's cut units, in plain words, from the scorer's own record ``{left_out,
     did_not_finish, dnf_zero, of}``: "2 of 21 cut, left out of the mean; 1 of 21 did not finish at the full budget,
@@ -623,6 +695,9 @@ def cut_words(rec: dict | None) -> str:
     of = int(rec.get("of") or 0)
     bits = []
     lo, dn = int(rec.get("left_out") or 0), int(rec.get("did_not_finish") or 0)
+    zr = int(rec.get("zeroed") or 0)
+    if zr:
+        bits.append(f"{zr} of {of} cut off, scored 0")
     if lo:
         bits.append(f"{lo} of {of} cut, left out of the mean")
     if dn:
@@ -1750,6 +1825,8 @@ def points_scorecard(s: dict, sc: dict, prof: dict) -> dict:
                 nu = int(chain_st.get("units") or 0)
                 n_cutu = int(chain_st.get("ran_out_excluded_units") or 0)
                 cut_rec = {"cut": n_cutu, "of": nu, "empty": int((s.get("empty45") or {}).get(pkey) or 0)}
+                if chain_st.get("zeroed_units") is not None:
+                    cut_rec["zeroed"] = int(chain_st.get("zeroed_units") or 0)   # owner 2026-12-14: cut = 0
                 if no_scale and cut_not_measured(n_cutu, nu):
                     # rc4 (release owner 2026-11-14): more than a quarter of the part's units cut at their ceiling =
                     # not measured for this model: it adds nothing (never scaled over) and the row is provisional
@@ -2027,8 +2104,11 @@ def points_scorecard(s: dict, sc: dict, prof: dict) -> dict:
                     detail[p["key"]]["not_measured"] = True
             elif (src or {}).get("ran_out_case") and not src["ran_out_case"].get("not_run"):
                 ro_ = src["ran_out_case"]
-                detail[p["key"]]["cut"] = {"cut": int(ro_.get("ran_out") or 0), "of": int(ro_.get("calls") or 0),
-                                           "empty": int(ro_.get("empty") or 0)}
+                detail[p["key"]]["cut"] = ({"cut": 0, "zeroed": int(ro_.get("zeroed") or 0),
+                                            "of": int(ro_.get("calls") or 0), "empty": int(ro_.get("empty") or 0)}
+                                           if "zeroed" in ro_ else
+                                           {"cut": int(ro_.get("ran_out") or 0), "of": int(ro_.get("calls") or 0),
+                                            "empty": int(ro_.get("empty") or 0)})
                 if ro_.get("did_not_finish"):
                     dn_ = {k: v for k, v in ro_["did_not_finish"].items() if k != "units"}
                     fs_ = (src or {}).get("finished_src")
@@ -5932,7 +6012,8 @@ def _rplong45(label: str, rows: list[dict], prof: dict | None = None) -> dict:
     scored, else the first pending reason; ``values`` = the per-repeat scores (each model's own range, accuracy45)."""
     from . import rplong_mean as _rm
     if _rm.judge_only(prof):
-        scores = _rm.judge_scores(rows, label=label)
+        from . import cutzero as _cz
+        scores = _rm.judge_scores(rows, label=label, cut_zero=_cz.applies(prof))     # owner 2026-12-14: cut = 0
     else:
         recs = list(_rm.load_store(results_dir(), label).values())
         scores = _rm.scene_scores(rows, recs, label=label)
@@ -5945,7 +6026,8 @@ def _rplong45(label: str, rows: list[dict], prof: dict | None = None) -> dict:
         bad = [u["reason"] for u in us if u["status"] != "ok"]
         scenes[case] = {"score": (sum(ok) / len(ok)) if ok and not bad else None,
                         "reason": None if not bad else f"pending: {bad[0]}", "repeats": len(us),
-                        "values": ok}
+                        "values": ok, **({"zeroed": sum(1 for u in us if u.get("cut"))}
+                                         if any(u.get("cut") for u in us) else {})}
     return {"scenes": scenes, "coverage": _rm.coverage(scores)}
 
 
@@ -5963,7 +6045,8 @@ def _chat_packs45(label: str, rows: list[dict] | None, model: dict, tb_chat: dic
 
         def _scores():
             if _rm.judge_only(prof):
-                return _pk.judge_scores(rows, label=label)            # 11b: the judge alone
+                from . import cutzero as _cz
+                return _pk.judge_scores(rows, label=label, cut_zero=_cz.applies(prof))   # 11b; cut = 0
             recs = list(_rm.load_store(results_dir(), label).values())
             return _pk.scene_scores(rows, recs, label=label)
         scores = _tcall(label, "chat_pack_scores", (prof,), _scores)
@@ -6004,8 +6087,11 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
         if inputs is not None:
             # PLAN-451-LIMITS step 7: no silent loss: per segment, the rows that lost points and why (report only)
             stats[l]["rplong45"] = _tcall(l, "rplong45", (prof,), lambda: _rplong45(l, rows, prof))
-            stats[l]["fix45"] = _tcall(l, "fix45", (_fix_cases(prof),),
-                                       lambda: _fr.case_scores(rows, _fix_cases(prof)))
+            from . import cutzero as _cz
+            _cz_on = _cz.applies(prof)
+            stats[l]["fix45"] = _tcall(l, "fix45", (_fix_cases(prof),) + (("cut0",) if _cz_on else ()),
+                                       lambda: (_fix_scores_cut0(rows, _fix_cases(prof)) if _cz_on
+                                                else _fr.case_scores(rows, _fix_cases(prof))))
         marks = _s45.load_marks(results_dir())
         raw_tb = _s45.segment_table(stats[l], prof, None)       # before any mark holds a segment (marksinput45)
         raw_nums = None
@@ -6174,6 +6260,12 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
             hl["not_ranked"] = _d45.overall_text(ov)
         _replicate_means45(l, stats[l], rtr45)
         _apply_totals45(l, stats[l], prof, rtr45)
+        from . import cutzero as _cz
+        if _cz.applies(prof):
+            # owner 2026-12-14: every part where the rule zeroed answers, from the counts; the board note is built
+            # from these and nothing else (never hand-written)
+            stats[l]["zeroed45"] = _cz.clauses(stats[l])
+            stats[l]["zeroed_note45"] = _cz.note(stats[l]["zeroed45"])
 
 
 def _apply_totals45(label: str, s: dict, prof: dict | None, rtr: dict | None) -> None:
@@ -7895,8 +7987,9 @@ def stats_from_tier_rows(label: str, cfg: dict | None, prof: dict,
                             "not_run": route_off[key][1]}
         else:
             from .chains import SHORT_KEYED_PARTS as _SHORT, cut_at_full_budget as _caf
+            from . import cutzero as _cz
             prow, ro = case_part_rows(prow, case_part_ran_out(prof, part_defs[key]) if key in part_defs
-                                      else None,
+                                      else (_cz.RULE if _cz.applies(prof) else None),
                                       _caf(prof) if key in _SHORT else "omit",
                                       int((prof or {}).get("bank_budget") or 0) or None)
         sub = model_stats(label, cfg, rows=prow, meta=meta, era=era)
@@ -7956,6 +8049,9 @@ def stats_from_tier_rows(label: str, cfg: dict | None, prof: dict,
                 rule = case_part_ran_out(prof, part_defs[pk_])
             if rule is None and (prof or {}).get("chains"):
                 rule = "exclude"
+            from . import cutzero as _cz
+            if _cz.applies(prof):
+                rule = _cz.RULE
             scored_rows[k], ro_ = case_part_rows(v, rule)
             if ro_ is not None:
                 set_ro[k] = ro_

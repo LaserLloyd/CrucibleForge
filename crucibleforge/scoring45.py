@@ -152,6 +152,9 @@ def job_missing_reason(rows: list[dict], refusal_ids=frozenset()) -> str | None:
         why = _row_empty(r, refusal_ids)
         if why:
             return why
+    if any(r.get("finish_reason") == "length" for r in rows):
+        # owner 2026-12-14 (cutzero): a cut answer counts 0 whatever its verdict, so a judge gap on it holds nothing
+        return None
     for r in rows:
         gap = _row_judge_gap(r)
         if gap:

@@ -2354,6 +2354,9 @@ def section_stats(rows: list[dict], prof: dict | None, mult: dict | None = None)
         dgen_set: dict[str, int] = {}
         n_dnf, dnf_ceiling, dnf_ids, fin_vals, dnf_vals = 0, None, set(), [], []
         zero_dnf = bool(dnf_unit) and sec["part"] in SHORT_KEYED_PARTS
+        from . import cutzero as _cz
+        u0 = _cz.applies(prof)           # owner 2026-12-14: a unit with a ran-out element counts 0 as a whole
+        n_zero = 0
         n_units = 0
         occ: dict[str, int] = {}
         for c in (x for x in cases if in_section(x, sec)):
@@ -2534,7 +2537,12 @@ def section_stats(rows: list[dict], prof: dict | None, mult: dict | None = None)
                             ss["elements"] += len(els)
                             ss["ran_out"] += ro
                             dnf = bool(zero_dnf and ro and dnf_unit.get(c["id"]) and not _dg.is_degenerate(fin))
-                            if dnf:
+                            if u0 and ro:
+                                # the 4.5 board (cutzero): cut off = 0 on every element, kept in the mean
+                                els = [{**e, "score": 0.0} for e in els]
+                                n_zero += 1
+                                per[c["id"]]["cut_zero"] = True
+                            elif dnf:
                                 # F5 ``zero``: the reply hit the full ceiling: did not finish, scored 0, in the mean
                                 n_dnf += 1                   # graded as delivered: the scores stand
                                 dnf_ceiling = dnf_unit[c["id"]]
@@ -2559,7 +2567,12 @@ def section_stats(rows: list[dict], prof: dict | None, mult: dict | None = None)
                                                                   "excluded_units": 0})
                             ss["elements"] += 1
                             ss["ran_out"] += ro
-                            if zero_dnf and ro and dnf_unit.get(c["id"]) and not _dg.is_degenerate(fin) \
+                            if u0 and ro:
+                                # the 4.5 board (cutzero): the cut reply counts 0, kept in the mean
+                                blk = {**blk, "score": 0.0}
+                                n_zero += 1
+                                per[c["id"]]["cut_zero"] = True
+                            elif zero_dnf and ro and dnf_unit.get(c["id"]) and not _dg.is_degenerate(fin) \
                                     and not dgen_unit.get(c["id"]):
                                 n_dnf += 1                      # F5 ``zero``: graded as delivered, in the mean
                                 dnf_ceiling = dnf_unit[c["id"]]
@@ -2690,6 +2703,7 @@ def section_stats(rows: list[dict], prof: dict | None, mult: dict | None = None)
             "chains": sec["chains"], "flat": n_units - sec["chains"], "units": n_units,
             "ended": n_ended + n_excl, "elements": n, "complete": complete,
             "ran_out_excluded_units": n_excl, "sets": sets_ro, "unit_classes": ucls,
+            **({"zeroed_units": n_zero} if u0 else {}),
             **({"did_not_finish": {"n": n_dnf, "of": n_units, "ceiling": dnf_ceiling,
                                    "finished_share": (sum(fin_vals) / len(fin_vals)) if fin_vals else None,
                                    "all_zero": all(float(v) == 0.0 for v in dnf_vals)}} if n_dnf else {}),

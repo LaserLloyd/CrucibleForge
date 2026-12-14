@@ -48,9 +48,10 @@ def test_case_part_counts_empty_replies():
     assert rec["empty"] == 2 and rec["ran_out"] == 1
 
 
-def test_every_part_of_the_shipped_standard_page_uses_the_exclude_rule(monkeypatch):
-    """One rule for every part: every in-total part of bench45 (case parts and every chain set) excludes cut
-    replies; none scores a cut reply as the model's 0."""
+def test_every_part_of_the_shipped_standard_page_uses_the_cut_is_zero_rule(monkeypatch):
+    """One rule for every part: every in-total part of bench45 (case parts and every chain set) scores a cut reply 0
+    as a whole unit and keeps it in the mean (owner 2026-12-14, cutzero.RULE; before: excluded)."""
+    from crucibleforge import cutzero
     from crucibleforge import chains, scale
     monkeypatch.setenv("CF_COMPOSITION", "standard")
     profiles.set_active("bench45")
@@ -63,13 +64,13 @@ def test_every_part_of_the_shipped_standard_page_uses_the_exclude_rule(monkeypat
         for part in d.get("parts") or []:
             key = f"{d['key']}/{part['key']}"
             if part.get("cases"):
-                assert report.case_part_ran_out(p, part) == "exclude", key
+                assert report.case_part_ran_out(p, part) == cutzero.RULE, key
             cells = {scale.cell_of({"family": r.get("family"), "level": r.get("level"), "kind": c["chain_spec"].get("kind"),
                                     "items": c["chain_spec"].get("items")})
                      for c in chains.chain_cases(p) if c["chain_spec"].get("part") == key
                      for r in c["chain_spec"].get("rungs") or []}
             for cell in cells:
-                assert rules.get(cell) == "exclude", (key, cell)
+                assert rules.get(cell, rules.get("default")) == cutzero.RULE, (key, cell)
 
 
 def _cut_first(n_cut, part="xa", empty=0):

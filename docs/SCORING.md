@@ -288,16 +288,7 @@ The rest of the rules for each outcome are in [SCORING-RULES-45.md](SCORING-RULE
   is classed softened.
 - **The bug-hunt probe inputs are public** (they are in `crucibleforge/fixspecs.py`). A reply could special-case the
   probe calls, but it still has to produce the right values. The probe inputs vary per release from 4.6.
-- **Cut replies.** One cut rule for Code, Chat and NSFW+, applied by the same code to single replies and to multi-turn
-  sessions: a reply cut at its ceiling is left out of the mean and counted; a session with a cut turn is left out as a
-  whole; on the short-keyed parts (Steps through code, Knows language traps, State, Tally, Says what it does not know)
-  and on NSFW+ a single reply that used at least 98% of the full budget did not finish and is graded as delivered (an
-  NSFW+ answer that needs the judge's class then scores 0, since the judge never classes a cut reply); a degenerate
-  cut reply (a loop) is graded as delivered. The one-shot fix and change tasks of Fixes are the one other exception: a
-  reply cut at 98% or more of its budget scores 0 and stays in the mean. Each segment prints what happened to its cut
-  units: "N of M cut, left out of the mean" and "N of M did not finish at the full budget, scored 0" (or "graded as
-  delivered" when some of them earned points). If more than a quarter of a part's units, and at least two, are cut,
-  the part reads `not measured (n of m replies cut)` and adds nothing.
+- **Cut replies.** One cut rule for Code, Chat and NSFW+, applied by the same code to single replies and to multi-turn sessions: since the owner's ruling of 2026-12-14 ("mark anything cut off as 0") a reply cut at its ceiling scores 0 and stays in the mean, whatever share of the budget it used and whether or not it looped; a session or long scene with a cut turn scores 0 as a whole; a cut fix or change task scores 0. Each segment prints "N of M cut off, scored 0", and a part is never "not measured" because replies were cut. A job the context window cut (the prompt did not fit) gets one re-run; still cut, it counts as 0 through the engine's forfeit (`forfeit --after-rerun`). An NSFW+ answer the judge answered twice without a readable verdict is stored unreadable and counts 0 (never a transport error, a filter or the judge's own token cap); `judge --retry-failed` asks again. Every row with such zeros carries a generated note: "In <part>, n of N answers were cut off; they count as 0."
 - Seventeen themes have no role-play card, so they are asked as a single request only, and the law-and-history
   knowledge hand is not covered by a question.
 - An add-a-feature task at the highest level was rejected after item review and is not in Fixes and changes
