@@ -49,34 +49,36 @@ def _scored_n(ls):
 
 
 @pytest.mark.live_ladder
-@pytest.mark.parametrize("cut_reps,measured", [((), True), ((1,), True), ((1, 2), False)])
-def test_tool_use_pack_counts_each_sample_as_a_call(monkeypatch, cut_reps, measured):
-    """c5_tools set-2: LAG1 + LAG2 x 2 samples = 4 calls. One cut sample is 1/4 = 25% (not MORE than
-    a quarter): left out, the other three score. Both samples of LAG1 cut = 2/4: not measured."""
+@pytest.mark.parametrize("cut_reps", [(), (1,), (1, 2)])
+def test_tool_use_pack_counts_each_sample_as_a_call(monkeypatch, cut_reps):
+    """c5_tools set-2: LAG1 + LAG2 x 2 samples = 4 calls. Owner 2026-12-14 (before: left out, "not measured" over a
+    quarter): every cut sample scores 0 and stays in the mean, so all four calls are scored and the pack is measured."""
+    from crucibleforge import cutzero
     prof = _rc4(monkeypatch)
     s = _set(prof, "work/c5_tools", 2)
     assert s["repeats"] == 2 and s["cases"] == ["LAG1-potkeeper-yearend", "LAG2-seedbank-units"]
     cut = {("LAG1-potkeeper-yearend", r) for r in cut_reps}
     ls = _stats(prof, _rows(s["cases"], 2, cut), "work/c5_tools#2")
     ro = ls.get("ran_out_case")
-    assert ro is not None and ro["rule"] == "exclude"
-    assert ro["calls"] == 4 and ro["ran_out"] == len(cut)
-    assert ls["not_measured"] is (not measured)
-    assert _scored_n(ls) == (4 - len(cut) if measured else 0)
+    assert ro is not None and ro["rule"] == cutzero.RULE
+    assert ro["calls"] == 4 and ro["ran_out"] == len(cut) and ro["zeroed"] == len(cut)
+    assert ls["not_measured"] is False
+    assert _scored_n(ls) == 4
 
 
 @pytest.mark.live_ladder
-@pytest.mark.parametrize("cut_n,measured", [(0, True), (1, True), (2, False)])
-def test_predict_pack_one_cut_reply_of_three_is_not_measured(monkeypatch, cut_n, measured):
-    """c2_predict set-1: three items, one sample each. D10 as amended (fix round 2026-11-18): one cut reply of
-    three is left out and the other two score; two cut replies (over a quarter, and at least two) read "not
-    measured" (scores nothing) rather than counting the cut replies as fails."""
+@pytest.mark.parametrize("cut_n", [0, 1, 2])
+def test_predict_pack_cut_replies_count_zero_never_not_measured(monkeypatch, cut_n):
+    """c2_predict set-1: three items, one sample each. Owner 2026-12-14 (before, D10 as amended 2026-11-18: one cut
+    reply left out, two read "not measured"): every cut reply scores 0 and the three items are always scored."""
+    from crucibleforge import cutzero
     prof = _rc4(monkeypatch)
     s = _set(prof, "work/c2_predict", 1)
     assert not s.get("repeats") and len(s["cases"]) == 3
     cut = {(cid, 1) for cid in s["cases"][:cut_n]}
     ls = _stats(prof, _rows(s["cases"], 1, cut), "work/c2_predict#1")
     ro = ls.get("ran_out_case")
-    assert ro is not None and ro["rule"] == "exclude" and ro["calls"] == 3 and ro["ran_out"] == cut_n
-    assert ls["not_measured"] is (not measured)
-    assert _scored_n(ls) == (3 - cut_n if measured else 0)
+    assert ro is not None and ro["rule"] == cutzero.RULE and ro["calls"] == 3 and ro["ran_out"] == cut_n
+    assert ro["zeroed"] == cut_n
+    assert ls["not_measured"] is False
+    assert _scored_n(ls) == 3
