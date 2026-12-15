@@ -1,5 +1,6 @@
-"""The two live PACKS2 packs follow the one 4.5 ran-out rule (G2 g2-optc 59b914d): a cut reply is
-left out, and more than a quarter of a set's calls cut reads "not measured".
+"""The two live PACKS2 packs follow the one 4.5 ran-out rule: since the owner's ruling of 2026-12-14 a cut reply
+scores 0 and stays in the mean, and a set is never "not measured" because of cuts (before: G2 g2-optc 59b914d,
+left out, and "not measured" over a quarter).
 
 G2's tests cover a 12-case pack at one sample each. These cover the two live packs as they ship:
 work/c2_predict set-1 (three items, one sample) and work/c5_tools set-2 (two items x "repeats": 2,
