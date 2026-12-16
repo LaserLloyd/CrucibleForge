@@ -298,17 +298,30 @@ def _console_reply(ref):
     return n, reply
 
 
-def test_a_chain_console_refused_at_the_benchs_full_window_is_the_models_cut(rig, console):
-    # Nanbeige 4.3 3B (I-220): served the full bench window, its own tool conversation grew past it. A chain row is
-    # sent the whole window (R23): the end of it is the model's limit, so the session is its cut (0 under cut-is-zero)
+def test_a_chain_console_refused_at_the_models_trained_window_is_the_models_cut(rig, console):
+    # served the model's whole trained window, its own tool conversation grew past it: the model's cut (0)
+    c, ref = console
+    c = dict(c, chain={"family": "toolworld", "part": "work/c5_toolgen", "pass_at": 1.0}, max_tokens=64)
+    n, rig["reply"] = _console_reply(ref)
+    rig["trained"] = 8192
+    runner.run_models(_cfg(), [{"name": "m", "model_id": "m", "provider": "p"}], [c])
+    r = next(r for r in config.load_transcripts("m") if r["case_id"] == c["id"])
+    # a scored miss, never an errored row: at the model's own maximum the call layer (PLAN-451-LIMITS step 6) or the
+    # console's cut row ends it, both the model's
+    assert r["grade"] != "error" and r.get("error_kind") != "ctx_short"
+    assert r.get("ctx_short_model_limit") or r.get("finish_reason") == "context_model_max"
+
+
+def test_a_chain_console_refused_below_the_trained_window_stays_missing(rig, console):
+    # review finding 4 (Nanbeige 4.3 3B, I-220): the round served the bench window, the model is trained to 262,144:
+    # the refusal is our window, not the model's maximum: an errored ctx_short row, listed missing for its re-run
     c, ref = console
     c = dict(c, chain={"family": "toolworld", "part": "work/c5_toolgen", "pass_at": 1.0})
     n, rig["reply"] = _console_reply(ref)
     rig["trained"] = 262144
     runner.run_models(_cfg(), [{"name": "m", "model_id": "m", "provider": "p"}], [c])
     r = next(r for r in config.load_transcripts("m") if r["case_id"] == c["id"])
-    assert r["grade"] != "error" and r.get("error_kind") != "ctx_short"
-    assert r["ctx_refused"] is True and r["ctx_short_model_limit"] is True and r["finish_reason"] == "length"
+    assert r["grade"] == "error" and r["error_kind"] == "ctx_short"
 
 
 def test_a_console_refused_below_the_models_window_stays_missing_for_its_rerun(rig, console):

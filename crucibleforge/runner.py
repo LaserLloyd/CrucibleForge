@@ -2384,8 +2384,14 @@ def _run_one_model_body(cfg, entry, cases, csvw: _Csv, smoke,
                     base_row["load_ctx"] = ctx.ctx_len     # the retry is logged at the value it used
                     continue
                 break
-            if rows and (case.get("chain") or (trained and wanted_ctx
-                                               and int(wanted_ctx) >= int(trained))):
+            # review finding 4 (2026-12-16): a console the SERVER refused for its context is the model's cut only when
+            # the window served is at least the model's trained one; a narrower round window is our plan: the job
+            # stays missing, owed its re-run (and the after-rerun forfeit), never a 0 on the spot
+            refused = bool(rows) and any(r_.get("ctx_refused") for r_ in rows)
+            served_full = bool(trained and int(ctx.ctx_len or 0) >= int(trained))
+            if rows and ((served_full if refused else case.get("chain"))
+                         or (trained and wanted_ctx and int(wanted_ctx) >= int(trained)
+                             and (served_full or not refused))):
                 # (a chain row is sent the whole window: its end IS the model's maximum, R23)
                 # the model's OWN trained window ran out: verbosity is the
                 # model's failure, not infrastructure -> graded as ran-out
