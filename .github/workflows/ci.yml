@@ -8,7 +8,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A release run is never cancelled by a later push: main's status is what the README badge and the
+  # release gate (scripts/ci_status.py) read, and a cancelled job counts as not green.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   privacy:
@@ -61,6 +63,8 @@ jobs:
     name: tests (${{ matrix.os }})
     needs: privacy
     runs-on: ${{ matrix.os }}
+    # The longest green run so far took about 100 minutes; a hung runner fails here instead of holding 6 hours.
+    timeout-minutes: 180
     # UTF-8 I/O for pytest and every process it starts: a Windows console decodes as cp1252/cp437 otherwise
     env:
       PYTHONUTF8: "1"
