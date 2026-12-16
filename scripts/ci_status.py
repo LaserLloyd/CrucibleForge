@@ -42,7 +42,54 @@ _FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
 class Unknown(Exception):
-    """The status cannot be determined (exit 2). The message says why."""
+    """The status cannot be determined (exit 2). The message says why.
+
+    `rate_limited` marks a rate-limit answer; `reset` is the epoch second the
+    API says the limit lifts (None if it did not say).
+    """
+
+    def __init__(self, message: str, rate_limited: bool = False, reset: float | None = None):
+        super().__init__(message)
+        self.rate_limited = rate_limited
+        self.reset = reset
+
+
+# Injected by tests so that a wait does not really wait.
+_clock = time.time
+_sleep = time.sleep
+
+#: What the last answer said about the limit: requests left, and reset epoch.
+_LIMIT: dict[str, float | None] = {"remaining": None, "reset": None}
+LOW_REMAINING = 3        # fewer left than this: wait for the reset instead
+POLL_ANON, POLL_TOKEN = 300.0, 60.0
+PROGRESS_EVERY = 600.0   # seconds between progress lines on stderr
+RESET_SLACK = 5.0
+
+
+def _has_token() -> bool:
+    return bool(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))
+
+
+def _note_limit(headers: Any) -> float | None:
+    """Remember the limit headers of an answer; return the epoch the limit lifts."""
+    if headers is None:
+        return None
+    try:
+        _LIMIT["remaining"] = float(headers["X-RateLimit-Remaining"]) \
+            if headers.get("X-RateLimit-Remaining") is not None else _LIMIT["remaining"]
+    except ValueError:
+        pass
+    reset = None
+    try:
+        if headers.get("Retry-After") is not None:
+            reset = _clock() + float(headers["Retry-After"])
+        elif headers.get("X-RateLimit-Reset") is not None:
+            reset = float(headers["X-RateLimit-Reset"])
+    except ValueError:
+        reset = None
+    if reset is not None:
+        _LIMIT["reset"] = reset
+    return reset
 
 
 def parse_remote(url: str) -> str:
@@ -112,12 +159,15 @@ def _get(api: str, path: str) -> Any:
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310
             raw = resp.read()
+            _note_limit(resp.headers)
     except urllib.error.HTTPError as exc:
+        reset = _note_limit(exc.headers)
         remaining = exc.headers.get("X-RateLimit-Remaining") if exc.headers else None
-        if exc.code == 429 or (exc.code == 403 and remaining == "0"):
-            reset = exc.headers.get("X-RateLimit-Reset", "?") if exc.headers else "?"
+        if exc.code == 429 or (exc.code == 403 and (remaining == "0" or reset is not None
+                                                    and exc.headers.get("Retry-After"))):
             raise Unknown(f"GitHub API rate limit reached (HTTP {exc.code}, resets at "
-                          f"epoch {reset}); set GITHUB_TOKEN or wait") from exc
+                          f"epoch {reset if reset is not None else '?'}); set GITHUB_TOKEN or wait",
+                          rate_limited=True, reset=reset) from exc
         raise Unknown(f"GitHub API answered HTTP {exc.code} for {path.split('?')[0]}") from exc
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise Unknown(f"cannot reach the GitHub API: {getattr(exc, 'reason', exc)}") from exc
@@ -177,19 +227,54 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workflow", default="CI", help="workflow name (default: CI)")
     ap.add_argument("--wait", type=float, default=0.0, metavar="MINUTES",
                     help="poll while the run is not finished, up to this many minutes")
-    ap.add_argument("--poll", type=float, default=60.0, metavar="SECONDS", help=argparse.SUPPRESS)
+    ap.add_argument("--poll", type=float, default=None, metavar="SECONDS",
+                    help="seconds between polls (default 300 without a token, 60 with one)")
     ap.add_argument("--api", default=DEFAULT_API, help="API base URL (for tests)")
     args = ap.parse_args(argv)
+    poll = args.poll if args.poll is not None else (POLL_TOKEN if _has_token() else POLL_ANON)
 
-    deadline = time.monotonic() + args.wait * 60
+    deadline = _clock() + args.wait * 60
+    waiting = args.wait > 0
+    last_progress: float | None = None
+    _LIMIT.update(remaining=None, reset=None)
+
+    def progress(msg: str, delay: float) -> None:
+        nonlocal last_progress
+        if last_progress is None or _clock() - last_progress >= PROGRESS_EVERY:
+            print(f"ci_status: {msg}, next check in {int(delay)} s", file=sys.stderr)
+            last_progress = _clock()
+
     try:
         repo = args.repo or default_repo(args.remote)
         sha = resolve_sha(args.sha)
         while True:
-            code, line, pending = check(args.api, repo, sha, args.workflow)
-            if not (pending and time.monotonic() + args.poll <= deadline):
+            # Spend no request that the limit cannot afford: wait for the reset.
+            left, reset = _LIMIT["remaining"], _LIMIT["reset"]
+            if waiting and left is not None and left < LOW_REMAINING and reset:
+                delay = max(reset - _clock(), 0) + RESET_SLACK
+                if _clock() + delay > deadline:
+                    print("ci_status: cannot tell: the wait ran out while rate-limited")
+                    return UNKNOWN
+                progress("API requests nearly used up, waiting for the limit to reset", delay)
+                _sleep(delay)
+                _LIMIT["remaining"] = None
+            try:
+                code, line, pending = check(args.api, repo, sha, args.workflow)
+            except Unknown as exc:
+                if not (exc.rate_limited and waiting):
+                    raise
+                delay = max((exc.reset or _clock() + 60) - _clock(), 0) + RESET_SLACK
+                if _clock() + delay > deadline:
+                    print("ci_status: cannot tell: the wait ran out while rate-limited")
+                    return UNKNOWN
+                progress("rate-limited", delay)
+                _sleep(delay)
+                _LIMIT["remaining"] = None
+                continue
+            if not (pending and _clock() + poll <= deadline):
                 break
-            time.sleep(args.poll)
+            progress("still running", poll)
+            _sleep(poll)
     except Unknown as exc:
         print(f"ci_status: cannot tell: {exc}")
         return UNKNOWN

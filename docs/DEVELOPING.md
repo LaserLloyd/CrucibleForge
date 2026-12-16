@@ -90,5 +90,6 @@ CF_RELEASE_WITHOUT_CI="<short reason>" git push origin main   # knowing override
 
 The override lets the push through and prints the reason in the hook output; use
 it only on purpose. The status script needs only the standard library and reads
-the public API of the repository named by the remote; set `GITHUB_TOKEN` (or
-`GH_TOKEN`) to lift the anonymous limit of 60 requests an hour.
+the public API of the repository named by the remote; without a token the API allows only 60 requests an hour, so `--wait` then polls every 5
+minutes (every minute with a token) and sleeps through a rate limit until it resets; set
+`GITHUB_TOKEN` (or `GH_TOKEN`) to raise the limit.

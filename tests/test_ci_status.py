@@ -192,3 +192,125 @@ def test_remote_url_shapes(url):
 def test_unreadable_remote_url():
     with pytest.raises(ci_status.Unknown):
         ci_status.parse_remote("nonsense")
+
+
+# --- waiting: never let the wait itself make the answer unknowable ----------
+
+class FakeTime:
+    """A clock that only moves when the code sleeps; records every sleep."""
+
+    def __init__(self, start=1_800_000_000.0):
+        self.now = start
+        self.sleeps = []
+        self.on_sleep = None
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+        if self.on_sleep:
+            self.on_sleep(len(self.sleeps))
+
+
+@pytest.fixture
+def ft(monkeypatch):
+    t = FakeTime()
+    monkeypatch.setattr(ci_status, "_clock", t.clock)
+    monkeypatch.setattr(ci_status, "_sleep", t.sleep)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    return t
+
+
+def running():
+    return {"workflow_runs": [run_entry(2, status="in_progress", conclusion=None)]}
+
+
+def test_rate_limit_during_wait_sleeps_until_reset_then_succeeds(api, capsys, ft):
+    reset = ft.now + 1200
+    api.route("GET", RUNS, 403, {"message": "limit"},
+              headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(reset))})
+
+    def lifted(n):
+        api.route("GET", RUNS, 200, {"workflow_runs": [run_entry(2)]})
+    ft.on_sleep = lifted
+    code = ci_status.main([SHA, "--repo", REPO, "--api", api.url, "--wait", "60"])
+    out = capsys.readouterr()
+    assert code == 0 and "green" in out.out
+    assert 1200 <= ft.sleeps[0] <= 1200 + 10          # until the reset, plus a few seconds
+    assert out.out.count("\n") == 1                   # stdout: the final line only
+
+
+def test_retry_after_header_is_honoured(api, capsys, ft):
+    api.route("GET", RUNS, 403, {}, headers={"Retry-After": "90"})
+    ft.on_sleep = lambda n: api.route("GET", RUNS, 200, {"workflow_runs": [run_entry(2)]})
+    code = ci_status.main([SHA, "--repo", REPO, "--api", api.url, "--wait", "10"])
+    assert code == 0 and 90 <= ft.sleeps[0] <= 100
+
+
+def test_deadline_passing_while_rate_limited_says_so(api, capsys, ft):
+    api.route("GET", RUNS, 403, {}, headers={"X-RateLimit-Remaining": "0",
+                                             "X-RateLimit-Reset": str(int(ft.now + 7200))})
+    code = ci_status.main([SHA, "--repo", REPO, "--api", api.url, "--wait", "30"])
+    assert code == 2
+    assert "wait ran out while rate-limited" in capsys.readouterr().out
+    assert ft.sleeps == []                             # did not sleep past the deadline
+
+
+def test_rate_limit_without_wait_is_still_final(api, capsys, ft):
+    api.route("GET", RUNS, 403, {}, headers={"X-RateLimit-Remaining": "0",
+                                             "X-RateLimit-Reset": str(int(ft.now + 60))})
+    code = ci_status.main([SHA, "--repo", REPO, "--api", api.url])
+    assert code == 2 and ft.sleeps == []
+
+
+def test_one_request_per_poll_while_running_and_anonymous_interval(api, capsys, ft):
+    api.route("GET", RUNS, 200, running())
+
+    def done(n):
+        if n == 3:
+            api.route("GET", RUNS, 200, {"workflow_runs": [run_entry(2)]})
+    ft.on_sleep = done
+    code = ci_status.main([SHA, "--repo", REPO, "--api", api.url, "--wait", "60"])
+    assert code == 0
+    assert ft.sleeps == [300, 300, 300]                # no token: 300 s
+    assert len(api.requests) == 4                      # one request per poll, no jobs calls
+    assert all("/jobs" not in r["path"] for r in api.requests)
+
+
+def test_token_default_interval_is_60_and_poll_overrides(api, capsys, ft, monkeypatch):
+    api.route("GET", RUNS, 200, running())
+    monkeypatch.setenv("GITHUB_TOKEN", "tok-invented")
+    ci_status.main([SHA, "--repo", REPO, "--api", api.url, "--wait", "3"])
+    assert set(ft.sleeps) == {60}
+    ft.sleeps.clear()
+    ci_status.main([SHA, "--repo", REPO, "--api", api.url, "--wait", "3", "--poll", "100"])
+    assert set(ft.sleeps) == {100}
+
+
+def test_few_requests_left_waits_for_reset_instead_of_spending_them(api, capsys, ft):
+    reset = int(ft.now + 400)
+    api.route("GET", RUNS, 200, running(),
+              headers={"X-RateLimit-Remaining": "2", "X-RateLimit-Reset": str(reset)})
+    calls = []
+
+    def after(n):
+        calls.append(len(api.requests))
+        api.route("GET", RUNS, 200, {"workflow_runs": [run_entry(2)]})
+    ft.on_sleep = after
+    code = ci_status.main([SHA, "--repo", REPO, "--api", api.url, "--wait", "60", "--poll", "10"])
+    assert code == 0
+    assert 395 <= ft.sleeps[1] <= 405                  # the second sleep is the reset wait
+    assert calls[1] == 1                               # no request was spent before it
+
+
+def test_progress_goes_to_stderr_at_most_every_ten_minutes(api, capsys, ft):
+    api.route("GET", RUNS, 200, running())
+    ci_status.main([SHA, "--repo", REPO, "--api", api.url, "--wait", "60", "--poll", "60"])
+    out = capsys.readouterr()
+    lines = [x for x in out.err.splitlines() if "still running" in x]
+    assert 5 <= len(lines) <= 7                        # ~60 minutes / 10
+    assert "next check in 60 s" in lines[0]
+    assert out.out.count("\n") == 1
