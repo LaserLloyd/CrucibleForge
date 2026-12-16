@@ -62,6 +62,7 @@ def api():
 def push(repo: Path, api, local_sha: str, remote_ref: str, **extra_env: str):
     env = {k: v for k, v in os.environ.items()
            if k not in ("GITHUB_TOKEN", "GH_TOKEN", "CF_RELEASE_WITHOUT_CI", "CF_CI_API")}
+    env["CF_PUSH_WITHOUT_LINT"] = "tests of the release gate"
     env["CF_CI_API"] = api.url
     env.update(extra_env)
     return subprocess.run(

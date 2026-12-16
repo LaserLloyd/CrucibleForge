@@ -13,6 +13,9 @@ No test question, calibration, weight or mark changed and no grader or scorer st
 - **Release gate.** The `pre-push` hook now refuses a push to `main` or of a `v*` tag unless the CI workflow has a
   successful run for that exact commit (`scripts/ci_status.py <sha>` shows the status; a cancelled job is not green;
   `CF_RELEASE_WITHOUT_CI=<reason>` is the knowing override). Pushes to `dev` and `rc*` are not gated.
+- **Lint gate.** The `pre-push` hook runs CI's lint (`ruff check .`, version read from `.github/workflows/ci.yml`)
+  on every push and refuses on a finding; no ruff installed = one note, push goes through; `CF_PUSH_WITHOUT_LINT=<reason>`
+  overrides.
 - **Release gate, waiting.** `scripts/ci_status.py --wait` now sleeps through a rate-limit answer until the limit
   resets (it gives up only when the wait itself runs out), polls every 5 minutes without a token (every minute with
   one) at one request per poll, and prints progress to stderr.

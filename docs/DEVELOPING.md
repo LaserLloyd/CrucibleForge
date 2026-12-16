@@ -72,7 +72,15 @@ whole trap is that a fresh clone passes without them. Add
 when zero were loaded. It belongs in a maintainer's release check, not in CI,
 where the file never exists by design.
 
-### Release gate
+### Push gates: lint and release
+
+Every push is linted the way CI does it: the hook runs `uvx ruff@<version> check .`, with the version read
+from the Lint step of `.github/workflows/ci.yml` (one place to bump it). If `uvx` is missing it uses a `ruff` on
+`PATH` and shows its version next to CI's; with neither it prints one note and lets the push through. The lint
+runs on the working tree, and the hook says so when the pushed commit is not `HEAD`. A failure refuses the
+push (`ruff check --fix` fixes most); `CF_PUSH_WITHOUT_LINT="<reason>"` is the knowing override.
+
+#### Release gate
 
 A release is a push to `main` or of a tag `v*`. The `pre-push` hook refuses it
 unless the `CI` workflow has a completed, successful run for exactly the commit

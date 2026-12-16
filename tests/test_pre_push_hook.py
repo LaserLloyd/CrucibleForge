@@ -73,7 +73,7 @@ def _run_hook(repo: Path, tip: str) -> subprocess.CompletedProcess[str]:
     Pushes to `dev`: these tests are about the scans, and a push to `main` is a
     release that the CI gate (tests/test_release_gate_hook.py) judges as well.
     """
-    env = {**os.environ, "PATH": os.environ.get("PATH", "")}
+    env = {**os.environ, "PATH": os.environ.get("PATH", ""), "CF_PUSH_WITHOUT_LINT": "scan tests"}
     return subprocess.run(
         ["sh", str(repo / "scripts" / "hooks-pre-push"), "origin",
          "https://example.com/repo.git"],
