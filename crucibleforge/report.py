@@ -10668,6 +10668,12 @@ def _forfeit_failed(r: dict, case: dict | None, fix: bool = False) -> dict:
         # forfeited row is the failed answer, so the error text leaves it (it stays in forfeits.json)
         r.pop("error", None)
         r["score"] = 0.0
+        ch = r.get("chain")
+        if isinstance(ch, dict) and ch.get("passed") is None:
+            # the chain scorer reads only a graded instance (chains.results_from_rows: ``chain.passed`` not None);
+            # an errored or skipped row was never graded, so without its verdict the unit stays "not finished"
+            # after the forfeit. The failed attempt's verdict: score 0, not passed (a graded verdict is kept)
+            r["chain"] = {**ch, "score": 0.0, "passed": False, "outcome": "wrong"}
     j = r.get("judge")
     if isinstance(j, dict) and j.get("counted_failed") and (case or {}).get("judge_elements"):
         # a judged scene or session: the verdict lists every judged element as failed (the long-scene scorers read
@@ -10687,7 +10693,10 @@ def _forfeit_rows(label: str, rows: list[dict], cfg: dict | None) -> list[dict]:
     job is MISSING with reason error) scored as a failed answer, in memory. ``rows`` is returned unchanged (same
     object) when no forfeit is on record for ``label``."""
     from . import forfeit45 as _ff45
-    if not _ff45.records_for(label):
+    from . import toolong as _tl
+    if not _ff45.records_for(label) and not any(r.get(_tl.STAMP) and _tl.context_skip(r) for r in rows):
+        # a row skipped at the model's own maximum carries the runner's stamp (toolong.py) and is scored with no
+        # record on file: forfeit45.apply zeroes it
         return rows
     prof = _tier_profile(cfg)
     cases = _cases_by_id()

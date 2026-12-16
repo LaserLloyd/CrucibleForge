@@ -51,3 +51,18 @@ def test_a_reason_cut_inside_an_emoji_escape_is_cleaned_and_cached(tmp_path):
     rpladder._store(cache, judge, [{"key": "k1", "messages": [], "window": 1, "axis": "prose", "rung": 2,
                                     "subj_is": "A"}], "judge-x", True)
     assert rpladder.VerdictCache(path).get("k1")["reason"] == v["reason"]
+
+
+def test_the_thinking_reader_cleans_the_reason_too(tmp_path):
+    # the agreement reader (agree.reader_judge_fn, READER_THINKING on) has its own pair caller: the same cut reason
+    # must reach the cache cleaned, or its pass fails the same way
+    from crucibleforge import agree
+    text = '{"better": "B", "reason": "' + "y" * 299 + '\\ud83d"}'
+    judge = agree.reader_judge_fn(_Judge(text), {}, thinking=True)
+    path = tmp_path / "verdicts.jsonl"
+    cache = rpladder.VerdictCache(path)
+    rpladder._store(cache, judge, [{"key": "k2", "messages": [], "window": 1, "axis": "prose", "rung": 2,
+                                    "subj_is": "B"}], "reader-x", True)
+    got = rpladder.VerdictCache(path).get("k2")["reason"]
+    got.encode("utf-8")
+    assert len(got) == 300 and got.endswith("�")

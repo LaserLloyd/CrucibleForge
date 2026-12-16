@@ -398,3 +398,30 @@ def test_a_predict_skip_is_named_under_reads_code():
             dict(_skip("CB-C3-predict-sqlite"), skipped=False, grade="pass")]
     got = toolong.clauses(rows, smap, {"code.reads": "Reads code"})
     assert got == [{"part": "Reads code", "tab": "main", "kind": "too_long", "n": 1, "of": 3}]
+
+
+# ------------------------------------------------------------------ review fixes (2026-12-16)
+def test_a_stamped_skip_is_zeroed_where_the_board_reads_its_rows_with_no_record_on_file(folder):
+    # the runner's stamp alone must score the job: board_view -> _forfeit_rows used to return early when the model
+    # had no forfeits.json record, so a stamped skip stayed skipped and the model stayed unranked
+    stamped, ours = _skip(model_max_ctx=40960), _skip("CB-C6-predict-node", model_max_ctx=131072)
+    out = report._forfeit_rows("m", [stamped, ours], None)
+    assert out[0]["grade"] == "fail" and out[0][toolong.ROW_KEY]
+    assert out[1] is ours                                                   # served below its maximum: untouched
+    plain = [_skip()]
+    assert report._forfeit_rows("m", plain, None) is plain                  # no stamp, no record: same object
+
+
+def test_a_forfeited_chain_job_ends_its_unit_in_the_chain_scorer():
+    # Nanbeige 4.3 3B (I-220): the chain scorer reads only a graded instance (chain.passed). A forfeited errored
+    # ctx_short row without that verdict left the unit "not finished" (3 of 30 units) after the forfeit
+    from crucibleforge import chains
+    r = dict(_chain_err(), chain={"id": "FLAT-toolgap_L2-001", "kind": "flat", "part": "work/c5_toolgen",
+                                  "rung": 1, "attempt": 1, "K": 1, "slip_guard": 0, "pass_at": 1.0,
+                                  "passed": None, "score": None})
+    assert "FLAT-toolgap_L2-001" not in chains.ended_from_rows([r])
+    f = report._forfeit_failed(r, None)
+    assert "FLAT-toolgap_L2-001" in chains.ended_from_rows([f])
+    assert f["chain"]["score"] == 0.0 and f["chain"]["passed"] is False and r["chain"]["passed"] is None
+    graded = dict(r, chain=dict(r["chain"], passed=True, score=1.0))
+    assert report._forfeit_failed(graded, None)["chain"]["passed"] is True      # a graded verdict is kept

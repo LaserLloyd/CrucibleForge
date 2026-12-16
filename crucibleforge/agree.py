@@ -624,7 +624,7 @@ def _case_map() -> dict[str, dict]:
 def reader_judge_fn(jc, stats: dict, thinking: bool):
     """The ladder pair caller for the reader: production's (rpladder_run.make_judge_fn) when not thinking, else the
     same request, schema and parser with the reader's thinking left on and a thinking-sized output budget."""
-    from .rpladder_run import make_judge_fn
+    from .rpladder_run import _whole_text, make_judge_fn
     if not thinking:
         return make_judge_fn(jc, stats)
     from . import rpladder as RL
@@ -643,7 +643,9 @@ def reader_judge_fn(jc, stats: dict, thinking: bool):
             stats["calls"] = stats.get("calls", 0) + 1
             v = RL.parse_verdict(strip_thinking_tags(res.response_text or "").strip())
             if v.get("better") in ("A", "B", "none"):
-                return req["key"], {"better": v["better"], "reason": str(v.get("reason") or "")[:300]}
+                # I-307: the 300-character cap can cut an escaped emoji in half; a lone surrogate cannot be written
+                # to the verdict cache (the same cleaning as rpladder_run.make_judge_fn)
+                return req["key"], {"better": v["better"], "reason": _whole_text(str(v.get("reason") or "")[:300])}
         stats["unparsable"] = stats.get("unparsable", 0) + 1
         return req["key"], None
 
