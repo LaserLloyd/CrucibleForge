@@ -25,6 +25,10 @@ No test question, calibration, weight or mark changed and no grader or scorer st
   counted as 0: <case>, the judge could not grade the answer after a second pass". Records written before carry no
   kind and are read as `no_answer`.
 
+- **The role-play session judge stores a reason cut inside an emoji (MakoBench I-307).** The judge's reason stops at
+  300 characters; one ending in half of an escaped emoji held a lone surrogate, the verdict cache could not write it
+  ("surrogates not allowed") and the finishing step failed every time. The reason is now cleaned like the replies where the judge's
+  answer is read (`rpladder_run`); the byte-pinned cache module is unchanged. No score changes.
 - **A prompt too long for the model's own context counts as 0 (owner 2026-12-16, MakoBench I-220).** A job skipped
   because it needs more context than the window served ("needs N ctx > model M": the code bank's load floor, a
   `min_context` case) used to leave its part "not fully measured", so the model was never ranked (Qwen3 8B, Phi-4,

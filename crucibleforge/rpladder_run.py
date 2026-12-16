@@ -121,7 +121,9 @@ def make_judge_fn(jc, stats: dict):
             stats["calls"] = stats.get("calls", 0) + 1
             v = RL.parse_verdict(strip_thinking_tags(res.response_text or "").strip())
             if v.get("better") in ("A", "B", "none"):
-                return req["key"], {"better": v["better"], "reason": str(v.get("reason") or "")[:300]}
+                # the 300-character cap can cut an escaped emoji in half: clean the lone surrogate like the replies
+                # (I-307, 2026-12-16: the verdict cache could not be written and the finishing step failed every time)
+                return req["key"], {"better": v["better"], "reason": _whole_text(str(v.get("reason") or "")[:300])}
         stats["unparsable"] = stats.get("unparsable", 0) + 1
         return req["key"], None
 
