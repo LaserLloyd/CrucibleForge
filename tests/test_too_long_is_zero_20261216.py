@@ -168,7 +168,7 @@ def test_a_forfeited_chain_job_is_a_finished_failed_unit():
     r = report._forfeit_failed(_chain_err(), None)
     assert r["grade"] == "fail" and r["score"] == 0.0 and "error" not in r
     from crucibleforge import chains
-    assert not (r.get("skipped") or r.get("grade") == "error" or r.get("error"))   # chains' infra test
+    assert chains.attempt_score([r], {}) is not None      # chains' own test: a graded row, not infrastructure
 
 
 # ------------------------------------------------------------------ the runner
