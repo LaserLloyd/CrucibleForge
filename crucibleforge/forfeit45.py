@@ -14,7 +14,10 @@ standardised ruling (2026-11-27) a job the judge still cannot grade after one ju
 reason, JUDGE_GAPS) can be declared too, with ``--after-rejudge``: kind ``ungradable``, recording the job's stored row
 count and finish reasons (status fields only, never text). Since the owner's ruling of 2026-12-14 ("mark anything cut
 off as 0") a job the context window cut (MISSING with reason ``ctx_short``) can be declared with ``--after-rerun`` once
-its one re-run was made and it is still cut: kind ``cut``.
+its one re-run was made and it is still cut: kind ``cut``. Since the owner's direction of 2026-12-16 (I-220: "the
+engine change that scores a too-long case as a miss") a job SKIPPED because it needs more context than the model's own
+maximum can be declared with ``--too-long --model-max N`` (every such job of the model at once, toolong.py): kind
+``too_long``. It is refused for a job whose served window was below N: that window was our plan, not the model's.
 
 With a record on file the report scores that job exactly as a failed answer (report._forfeit_failed, applied where
 the board reads its rows, report.board_view: grade fail, 0 points, every check failed, and on a Fixes unit the bug-fix
@@ -43,6 +46,9 @@ NO_ANSWER = "no_answer"
 UNGRADABLE = "ungradable"
 #: ... or a job whose prompt did not fit the context window, still cut after its one re-run (MISSING, ``ctx_short``)
 CUT = "cut"
+#: ... or a job skipped because it needs more context than the model's own maximum (toolong.py; not a MISSING job:
+#: a skipped row is never scored and never missing, so its part is "not fully measured")
+TOO_LONG = "too_long"
 #: the missing reason a context-window cut has (scoring45.job_missing_reason)
 CUT_REASONS = ("ctx_short",)
 #: a cut job is zeroed only when it is stored from at least this many bench runs: the first run and its one re-run
@@ -115,20 +121,37 @@ def apply(label: str, rows: list[dict], refusal_ids, fail_row) -> list[dict]:
     (report._forfeit_failed), in memory. A record applies only while its job is MISSING with reason ``error`` on these
     rows (the newest run of each job), or, for an ``ungradable`` record, with a judge-gap reason (JUDGE_GAPS).
     ``rows`` is returned unchanged (same object) when nothing applies."""
+    from . import toolong as _tl
     recs = records_for(label)
-    if not recs:
+    stamped = any(r.get(_tl.STAMP) and _tl.context_skip(r) for r in rows)
+    if not recs and not stamped:
         return rows
     from .scoring45 import job_missing_reason
     jobs: dict[tuple, list[dict]] = defaultdict(list)
     for r in rows:
         if r.get("category") != "perf":
             jobs[key_of(r.get("case_id"), r.get("repeat"))].append(r)
-    hit = {k for k in recs if k in jobs
+    hit = {k for k in recs if k in jobs and kind_of(recs[k]) != TOO_LONG
            and job_missing_reason(jobs[k], refusal_ids) in REASONS.get(kind_of(recs[k]), ())}
-    if not hit:
+    # too long for the model's own context (toolong.py): every row of the job is a context skip served at the
+    # model's own maximum, from the declared record or, for a row stored since 2026-12-16, the runner's own stamp
+    tl = {k for k, rs in jobs.items()
+          if all(_tl.at_model_max(r, (recs.get(k) or {}).get("model_max")
+                                  if kind_of(recs.get(k) or {}) == TOO_LONG else None) for r in rs)}
+    if not hit and not tl:
         return rows
-    return [fail_row(r) if r.get("category") != "perf" and key_of(r.get("case_id"), r.get("repeat")) in hit else r
-            for r in rows]
+    out = []
+    for r in rows:
+        k = key_of(r.get("case_id"), r.get("repeat"))
+        if r.get("category") == "perf":
+            out.append(r)
+        elif k in tl:
+            out.append(fail_row(_tl.as_miss(r)))
+        elif k in hit:
+            out.append(fail_row(r))
+        else:
+            out.append(r)
+    return out
 
 
 def applied(label: str, by_t: dict[int, list[dict]]) -> list[dict]:
@@ -160,6 +183,8 @@ def note(forfeits: list[dict]) -> str | None:
     """The model's one plain line: "1 job counted as 0: PATCHFIX-core-4-1, the provider never answered in 5 tries",
     or, for a job the judge could not grade, "1 job counted as 0: <case>, the judge could not grade the answer after
     a second pass"."""
+    # a job too long for the model's own context is said in the row's generated note (cutzero.clauses), per part
+    forfeits = [f for f in forfeits or [] if kind_of(f) != TOO_LONG]
     if not forfeits:
         return None
     n = len(forfeits)
@@ -324,3 +349,61 @@ def _no_answer_guard(job: str, errs: list[dict]) -> str | None:
         return (f"forfeit refused: {len(blocked)} of the job's error rows are a provider policy block "
                 "(a refusal is scored by its own rule, never a forfeit)")
     return None
+
+
+def declare_too_long(folder: Path, label: str, model_max: int, reason: str, cfg: dict | None,
+                     case_id: str | None = None, undo: bool = False, now: str | None = None) -> tuple[int, list[str]]:
+    """(exit code, lines). Records kind ``too_long`` for every job of ``label`` (or the one ``case_id``) that the
+    board holds only as a context skip (toolong.context_skip): the job needed more context than the window served.
+    ``model_max`` is the model's own maximum context (its trained window, as the rig publishes it, or the card's),
+    stated by the caller: the engine cannot read it from a stored row written before the runner stamped it.
+
+    Refused (exit 1, nothing written) when any such job was served LESS than ``model_max``: that window was our plan
+    (the rig served less, a narrower round), so the job is owed a re-run at the model's window and is never a 0.
+    Jobs already on record are left as they are. ``undo`` removes the model's ``too_long`` records."""
+    folder = Path(folder)
+    recs = load(folder)
+    if undo:
+        keep = [r for r in recs if not (r.get("model") == label and kind_of(r) == TOO_LONG
+                                        and (case_id is None or r.get("case_id") == case_id))]
+        if len(keep) == len(recs):
+            return 1, [f"forfeit: no too-long record for {label} in {path(folder)}"]
+        _write(folder, keep)
+        return 0, [f"forfeit removed: {len(recs) - len(keep)} too-long record(s) of {label} (skipped again)"]
+    if not (reason or "").strip():
+        return 1, ["forfeit: --reason is required (say why, in plain words)"]
+    try:
+        model_max = int(model_max)
+    except (TypeError, ValueError):
+        model_max = 0
+    if model_max <= 0:
+        return 1, ["forfeit refused: --model-max must be the model's own maximum context in tokens (> 0)"]
+    from . import report
+    from . import toolong as _tl
+    rows, _era = report.board_view(label, cfg, raw=True)     # unscored: the skips themselves, bank rows included
+    jobs: dict[tuple, list[dict]] = defaultdict(list)
+    for r in rows:
+        if r.get("category") != "perf" and (case_id is None or r.get("case_id") == case_id):
+            jobs[key_of(r.get("case_id"), r.get("repeat"))].append(r)
+    skipped = {k: [_tl.context_skip(r) for r in rs] for k, rs in jobs.items()
+               if rs and all(_tl.context_skip(r) for r in rs)}
+    if not skipped:
+        return 1, [f"forfeit refused: no job of {label}" + (f" {case_id}" if case_id else "")
+                   + " is held on the board only as a context skip ('needs N ctx > model M')"]
+    ours = {k: v for k, v in skipped.items() if min(s[1] for s in v) < model_max}
+    if ours:
+        lines = [f"forfeit refused: {len(ours)} job(s) of {label} were served less than the model's own maximum "
+                 f"({model_max}): our plan, not the model; re-run them at the model's window first:"]
+        lines += [f"  {k[0]} repeat {k[1]}: served {min(s[1] for s in v)}, needs {max(s[0] for s in v)}"
+                  for k, v in sorted(ours.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0))]
+        return 1, lines
+    have = {key_of(r.get("case_id"), r.get("repeat")) for r in recs if r.get("model") == label}
+    stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    new = [{"model": label, "case_id": k[0], "repeat": k[1], "kind": TOO_LONG, "reason": reason.strip(),
+            "declared": stamp, "model_max": model_max, "served": min(s[1] for s in v),
+            "needed": max(s[0] for s in v), "attempts": []}
+           for k, v in sorted(skipped.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)) if k not in have]
+    if new:
+        _write(folder, recs + new)
+    return 0, [f"forfeit recorded: {len(new)} job(s) of {label} too long for the model's own context ({model_max}) "
+               f"count as failed answers ({len(skipped) - len(new)} already on record; record in {path(folder)})"]

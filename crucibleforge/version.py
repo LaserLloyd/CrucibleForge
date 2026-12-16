@@ -707,6 +707,12 @@ def bank_row_clamped(row: dict, cfg: dict | None = None) -> bool:
     bank budget (review H, rig rows at 40,960) — not current, re-generate."""
     if row.get("category") not in BANK_CATEGORIES:
         return False
+    if row.get("model_max_ctx") and (row.get("skipped") or row.get("grade") == "skipped"):
+        # owner 2026-12-16 (toolong.py): a job SKIPPED at the model's own maximum context was never answered, so
+        # nothing was clamped: it is final (the board counts it 0), not owed again on every resume
+        from .toolong import at_model_max
+        if at_model_max(row, None):
+            return False
     floor, rig = _bank_floor(cfg)
     if not floor or row.get("provider") not in rig:
         return False

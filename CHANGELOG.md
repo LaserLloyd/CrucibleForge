@@ -25,6 +25,22 @@ No test question, calibration, weight or mark changed and no grader or scorer st
   counted as 0: <case>, the judge could not grade the answer after a second pass". Records written before carry no
   kind and are read as `no_answer`.
 
+- **A prompt too long for the model's own context counts as 0 (owner 2026-12-16, MakoBench I-220).** A job skipped
+  because it needs more context than the window served ("needs N ctx > model M": the code bank's load floor, a
+  `min_context` case) used to leave its part "not fully measured", so the model was never ranked (Qwen3 8B, Phi-4,
+  Mistral 7B v0.2 and 15 more). When the window served was at least the model's own maximum (its trained window or the
+  registry's `max_context`) the job now counts as a failed answer and the part is measured; the runner stamps that
+  maximum on the row (`model_max_ctx`). Rows stored before carry no stamp: `crucibleforge --results DIR forfeit --models
+  LABEL --too-long --model-max N --reason "..."` records every such job of the model (kind `too_long`) and refuses
+  outright when any of them was served less than N (our window, not the model's: re-run it). A tool console
+  (toolworld, toolgap) whose own conversation outgrew the window used to escape as an errored `ctx_short` row that no
+  rule scored or re-ran (Nanbeige 4.3 3B, Code measured 9.0 of 10); the session now ends as a cut row and the job runner
+  applies the existing rule (a narrower window than wanted is reloaded and retried; at the model's window a chain row's
+  cut is the model's, 0 under the cut rule). A chain job stored as an errored `ctx_short` row is now listed in
+  `missing_jobs`, so its one re-run and `forfeit --after-rerun` can reach it. Each affected part gets a generated
+  clause: "In <part>, n of N prompts did not fit the model's context; they count as 0." (`too_long45`, in
+  `zeroed45` / `zeroed_note45`). The scorer stamp moves (`toolong.py` joins the scorer files; `forfeit45.py` and
+  `cutzero.py` changed).
 - **Board table.** `crucibleforge board add|render|status|rescore` keeps each model's finished part of the board in
   `<results>/board-table/<audience>/<label>.json.gz`, so adding a model scores that model alone and the board is
   put together from the records in seconds instead of rescoring every model. `render` writes the same files as

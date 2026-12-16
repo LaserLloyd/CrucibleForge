@@ -2300,6 +2300,16 @@ def _run_one_model_body(cfg, entry, cases, csvw: _Csv, smoke,
                    "grade": "skipped",
                    "grade_detail": f"needs {need_ctx} ctx > model {ctx_len}",
                    "metrics": {}}
+            own_max = (entry.get("max_context") if isinstance(entry, dict) else None) or trained
+            try:
+                own_max = int(own_max) if own_max else None
+            except (TypeError, ValueError):
+                own_max = None
+            if own_max and int(ctx_len) >= own_max:
+                # owner 2026-12-16 (toolong.py): served at the model's OWN maximum, the job cannot fit: the board
+                # counts it as a failed answer. Served less (the rig, a narrower round: our plan) carries no stamp
+                # and stays skipped (n/a), owed a re-run at the model's window
+                row["model_max_ctx"] = own_max
             persist([row])
             with ctx.lock:
                 state["skipped"] += 1
@@ -2350,7 +2360,8 @@ def _run_one_model_body(cfg, entry, cases, csvw: _Csv, smoke,
             for attempt in range(retries + 1):
                 try:
                     rows = _generate()
-                    short = any(row_ctx_short(r, ctx.ctx_len) for r in rows)
+                    # a console session the server refused for its context (ctx_refused) is a context cut too
+                    short = any(row_ctx_short(r, ctx.ctx_len) or r.get("ctx_refused") for r in rows)
                 except TransportError as e:
                     # the server's own "does not fit the context" answer, whatever its HTTP status (llama-server
                     # sends it as a 500): the ctx_short outcome, never a transport failure
@@ -2381,7 +2392,7 @@ def _run_one_model_body(cfg, entry, cases, csvw: _Csv, smoke,
                 log.warning("[%s] %s r%d: cut at the model's trained context (%s) - "
                             "graded as ran-out", label, case["id"], repeat, trained)
                 for r_ in rows:
-                    if row_ctx_short(r_, ctx.ctx_len):
+                    if row_ctx_short(r_, ctx.ctx_len) or r_.get("ctx_refused"):
                         r_["ctx_short_model_limit"] = True
                 return rows
             log.error("[%s] %s r%d: still cut by the context window (ctx %s) — recorded "
@@ -3985,15 +3996,28 @@ def _run_console_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, 
     regen = {"regen": ctx.regen_for(case)} if rev2 and hasattr(ctx, "regen_for") else {}
     offered = _calltol.offered_tools(case.get("system"), fam_name) if rev2 else frozenset()
     n_glued = 0
+    ctx_refused = False
     while sess.state == "running":
         check_abort()
         exact = row_budget(ctx, case, _prompt_tokens(messages))
         turn_budgets.append(int(exact or ctx.budget(max_tokens)))
         # 4.5.1 (PLAN-451-LIMITS step 5): an empty stop is regenerated like every other row's (regen_for; the chain
         # rule of recover_for kept it off here), and a finished answer left in the reasoning channel is the reply
-        result = ctx.call(messages, max_tokens=max_tokens, exact_budget=exact,
-                          recover=ctx.recover_for(case), **regen,
-                          temperature=temperature, top_p=top_p, seed=seed)
+        try:
+            result = ctx.call(messages, max_tokens=max_tokens, exact_budget=exact,
+                              recover=ctx.recover_for(case), **regen,
+                              temperature=temperature, top_p=top_p, seed=seed)
+        except TransportError as e:
+            # I-220 (2026-12-16): the conversation the model's own replies grew no longer fits the served window and
+            # the server refuses the prompt. The session ends here as a cut row (``ctx_refused``), like the tool,
+            # env and chain loops; the job runner decides whose limit it was (_generate_checked: a narrower window
+            # than the model's is retried wider; at the model's window it is the model's cut, counted 0). Before,
+            # the refusal escaped the loop and the job was stored as an errored ctx_short row that no rule scored.
+            if not _context_refusal_only(e):
+                raise
+            ctx_refused = True
+            end_reason = "refused by the server: context"
+            break
         last = result
         every.append(result)
         if getattr(result, "empty_stop_retry", None) or getattr(result, "empty_retry", False):
@@ -4045,6 +4069,9 @@ def _run_console_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, 
             cblock["calls_without_line_break"] = n_glued
     if truncated_turns and not halted:
         detail = f"TRUNCATED ({truncated_turns} turn(s) hit the budget); {detail}"
+    cut = bool((truncated_turns or ctx_refused) and not halted)
+    if ctx_refused and not halted:
+        detail = f"CUT (the conversation no longer fits the context window {ctx.ctx_len}); {detail}"
     row = {**base_row, "run_id": str(uuid.uuid4())[:8], "turn": None,
            # the largest budget a turn was sent (row_budget per turn; ctx.budget was stamped before 4.5.1)
            "max_tokens_sent": (max(turn_budgets) if rev2 and turn_budgets else ctx.budget(max_tokens)),
@@ -4055,8 +4082,9 @@ def _run_console_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, 
            "response": ((replies[-1] if replies else "") if rev2 else (last.response_text if last else "")),
            "reasoning": (last.reasoning_text if last else ""),
            "tool_calls": [],
-           "finish_reason": "length" if (truncated_turns and not halted) else (last.finish_reason if last else None),
-           "truncated": bool(truncated_turns and not halted),
+           "finish_reason": "length" if cut else (last.finish_reason if last else None),
+           "truncated": cut,
+           **({"ctx_refused": True} if ctx_refused else {}),
            "grade": grade_,
            "grade_detail": detail[:2000],
            "elements": {"results": elements, "rate": score},

@@ -5186,6 +5186,29 @@ def segment_map45(tree: dict | None) -> dict:
     return {"parts": parts, "cases": cases, "max": mx}
 
 
+def _tl_segment_map(prof: dict, cfg: dict | None) -> dict:
+    """segment_map45 plus the case ids of the case parts a segment names (``c2_predict``: CB-C3/C5/C6), so a
+    non-chain row of such a part (a code-bank predict job) finds its segment too (toolong.clauses)."""
+    smap = segment_map45(_s45_tree(prof))
+    cases = dict(smap["cases"])
+    try:
+        sets = declared_case_sets(prof, cfg)
+    except Exception:                       # the note is a report line: never stop a report over it
+        sets = {}
+    for key, ids in sets.items():
+        shares = smap["parts"].get(key)
+        if shares:
+            seg = max(shares, key=shares.get)
+            for cid in ids:
+                cases.setdefault(str(cid), seg)
+    return {**smap, "cases": cases}
+
+
+def _s45_tree(prof):
+    from . import segments45 as _s45
+    return _s45.tree(prof)
+
+
 def _row_segment(r: dict, smap: dict) -> str | None:
     cid = str(r.get("case_id") or "")
     for k, v in smap["cases"].items():
@@ -6220,6 +6243,13 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
                        if isinstance(g, dict) and g.get("points") is not None and g.get("max")}
             stats[l]["losses"] = _tcall(l, "losses", (_s45.tree(prof), _shares),
                                         lambda: losses45(rows, _s45.tree(prof), _shares))
+            # owner 2026-12-16 (toolong.py): per segment, the jobs whose prompt did not fit the model's own context
+            # (counted as 0); the generated row note says it (cutzero.clauses)
+            _tl_labels = {f"{sec}.{k}": (g.get("label") or k) for sec in ("code", "chat")
+                          for k, g in ((tb.get(sec) or {}).get("segments") or {}).items() if isinstance(g, dict)}
+            from . import toolong as _tl
+            stats[l]["too_long45"] = _tcall(l, "too_long", (_s45.tree(prof), _tl_labels),
+                                            lambda: _tl.clauses(rows, _tl_segment_map(prof, None), _tl_labels))
         # INTENT-45: each model's own accuracy range, beside every score (board cells and report.json): from its
         # replicate runs on the board's scale when the board has them (precision45.json), labelled with source and n.
         # The pack gates above keep reading ``acc_`` (this run's repeats, the stamped rule): no pack point moves here.
@@ -7605,6 +7635,25 @@ def _jobs(rows: list[dict]) -> dict[tuple, list[dict]]:
     return out
 
 
+def _chain_ctx_missing(chain_rows: list[dict]) -> list[dict]:
+    """[{case_id, repeat, reason: "ctx_short"}] of the chain jobs whose board rows end in an errored ctx_short row
+    (the context window cut or refused it; scoring45.job_missing_reason) and that no forfeit scored. A chain job
+    whose newest row is anything else is scored by the chain rule and is never listed here."""
+    from .scoring45 import job_missing_reason
+    from . import forfeit45 as _ff45
+    jobs: dict[tuple, list[dict]] = {}
+    for r in chain_rows or []:
+        jobs.setdefault(_job_key(r), []).append(r)
+    out = []
+    for (cid, rep), rs in jobs.items():
+        if any(r.get(_ff45.ROW_KEY) for r in rs):
+            continue
+        last = max(enumerate(rs), key=lambda ir: (str(ir[1].get("ts") or ""), ir[0]))[1]
+        if last.get("grade") == "error" and job_missing_reason([last]) == "ctx_short":
+            out.append({"case_id": cid, "repeat": rep, "reason": "ctx_short"})
+    return out
+
+
 def _counted_failed(r: dict, why: str, case: dict | None) -> dict:
     """A copy of row ``r`` scored as FAILED everywhere (review B3/B4): grade
     fail, a code-bank score 0, every element and card check failed and — for
@@ -7861,7 +7910,13 @@ def stats_from_tier_rows(label: str, cfg: dict | None, prof: dict,
         # 4.5.1 forfeits (forfeit45.py): a job board_view turned into a failed answer stays scored, never MISSING
         from . import forfeit45 as _ff45
         by_t, missing_jobs = _ff45.split_missing(by_t, _refusal_case_ids(prof))
-        forfeits = _ff45.applied(label, by_t)
+        # I-220 (2026-12-16): a chain job (a generated Code/Chat item, a tool console) stored as an errored
+        # ctx_short row is MISSING too. The chain scorer leaves it "not finished", but it was listed nowhere, so no
+        # rule re-ran it (S26) or counted it 0 after that re-run (forfeit --after-rerun): the model stayed unranked
+        # with no missing job named (Nanbeige 4.3 3B, Code measured 9.0 of 10)
+        missing_jobs = sorted(missing_jobs + _chain_ctx_missing(chain_rows),
+                              key=lambda m: (str(m["case_id"]), m.get("repeat") or 0))
+        forfeits = _ff45.applied(label, {**by_t, "chain": chain_rows})
         errored = {"n": 0, "total": 0}
         by_t, info = _errored_as_failed(by_t, ran_out=ran_out, errors=False)
         ran_out_jobs = info["ran_out"]
@@ -10540,7 +10595,24 @@ def room_cell(s: dict) -> str:
     return "…" if r.get("ran_out") else "="
 
 
-def board_view(label: str, cfg: dict | None) -> tuple[list[dict], dict]:
+def _clamped_context_skips(label: str, cfg: dict | None, rows_all: list[dict], cur: list[dict]) -> list[dict]:
+    """Code-bank rows SKIPPED for their context need ("needs N ctx > model M") that only the clamp rule
+    (version.bank_row_clamped: a bank row made in a window below the bank's load floor is not current) keeps off the
+    board, newest per job, for jobs with no current row. Such a row was never answered, so nothing was clamped: it is
+    the job the model could not take (toolong.py) when the window was its own maximum. Every other board rule still
+    applies (board_filter on a copy without the window). The stored rows are returned unchanged."""
+    from . import toolong as _tl
+    from .version import bank_row_clamped
+    cand = [r for r in rows_all if _tl.context_skip(r) and bank_row_clamped(r)]
+    if not cand:
+        return []
+    have = {_job_key(r) for r in cur}
+    orig = {id(r): r for r in cand}
+    kept = board_filter(label, cfg, rows=[{**r, "load_ctx": None, "_tl_src": id(r)} for r in cand])
+    return [orig[c["_tl_src"]] for c in kept if _job_key(c) not in have and c.get("_tl_src") in orig]
+
+
+def board_view(label: str, cfg: dict | None, raw: bool = False) -> tuple[list[dict], dict]:
     """(rows, era) the board shows for ``label``.
 
     A model's CURRENT rows count once they cover every benchmark case and are
@@ -10552,6 +10624,16 @@ def board_view(label: str, cfg: dict | None) -> tuple[list[dict], dict]:
     from .version import previous_regime_revisions
     rows_all = load_transcripts(label)
     cur = board_filter(label, cfg, rows=rows_all)
+    # owner 2026-12-16 (toolong.py): a bank job skipped at the model's own maximum context is on the board (counted
+    # 0) once a too_long record names it; ``raw`` (forfeit --too-long) sees every such candidate, unscored
+    extra = _clamped_context_skips(label, cfg, rows_all, cur)
+    if extra and not raw:
+        from . import forfeit45 as _ff45
+        recs = _ff45.records_for(label)
+        extra = [r for r in extra
+                 if _ff45.kind_of(recs.get(_ff45.key_of(r.get("case_id"), r.get("repeat"))) or {"kind": "-"})
+                 == _ff45.TOO_LONG]
+    cur = cur + extra if extra else cur
     ids = _profile_case_ids(cfg)
     expected = len(ids) if ids is not None else None
     # suite 3.9: tier-2/3 rows (unlocked per score) never decide whether
@@ -10568,6 +10650,8 @@ def board_view(label: str, cfg: dict | None) -> tuple[list[dict], dict]:
         if old:
             return old, {"old": True, "suites": suites_of(old),
                          "rerun_cases": len(have), "expected": expected}
+    if raw:
+        return cur, {"old": False, "suites": suites_of(cur)}
     return _forfeit_rows(label, cur, cfg), {"old": False, "suites": suites_of(cur)}
 
 
@@ -10579,6 +10663,11 @@ def _forfeit_failed(r: dict, case: dict | None, fix: bool = False) -> dict:
     the score tree's Fixes segment (a generated patch case is not in the static case set)."""
     from . import forfeit45 as _ff45
     r = _counted_failed(r, _ff45.ROW_KEY, case)
+    if r.get("chain") and r.get("grade") == "fail":
+        # a chain job (I-220): the chain scorer reads an ``error`` on the newest row as "not finished"; the
+        # forfeited row is the failed answer, so the error text leaves it (it stays in forfeits.json)
+        r.pop("error", None)
+        r["score"] = 0.0
     j = r.get("judge")
     if isinstance(j, dict) and j.get("counted_failed") and (case or {}).get("judge_elements"):
         # a judged scene or session: the verdict lists every judged element as failed (the long-scene scorers read

@@ -750,7 +750,9 @@ SCORER_FILES = ("nsfwplus45.py", "classing45.py", "actkeys45.py", "segments45.py
                 "totals45.py",
                 # cut and unreadable answers count 0 (owner 2026-12-14): the rule's one switch and the forfeit that
                 # zeroes a job the context window cut after its re-run
-                "cutzero.py", "forfeit45.py")
+                "cutzero.py", "forfeit45.py",
+                # a prompt too long for the model's own context counts 0 (owner 2026-12-16, I-220)
+                "toolong.py")
 #: data files the published numbers depend on, relative to the repository root (the profile holds the tree and its
 #: weights)
 SCORER_DATA = ("profiles/bench45.yaml", "calibration/MARKS-INDEX-45.md",

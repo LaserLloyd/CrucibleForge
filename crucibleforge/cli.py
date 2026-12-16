@@ -4444,6 +4444,22 @@ def cmd_forfeit(args, cfg):
     if "," in label or label == "all":
         print("forfeit: --models takes one model label", file=sys.stderr)
         return 2
+    if getattr(args, "too_long", False):
+        # owner 2026-12-16 (I-220): every job skipped because it needs more context than the model's own maximum
+        if args.after_rejudge or getattr(args, "after_rerun", False):
+            print("forfeit: --too-long takes neither --after-rejudge nor --after-rerun", file=sys.stderr)
+            return 2
+        if args.model_max is None and not args.undo:
+            print("forfeit: --too-long needs --model-max N (the model's own maximum context)", file=sys.stderr)
+            return 2
+        rc, lines = forfeit45.declare_too_long(results_dir(), label, args.model_max, args.reason, cfg,
+                                               case_id=(args.case or "").strip() or None, undo=args.undo)
+        for line in lines:
+            print(line, file=sys.stderr if rc else sys.stdout)
+        return rc
+    if not (args.case or "").strip():
+        print("forfeit: --case is required (or --too-long)", file=sys.stderr)
+        return 2
     rc, line = forfeit45.declare(results_dir(), label, args.case.strip(), args.repeat, args.reason, cfg,
                                  undo=args.undo, after_rejudge=args.after_rejudge,
                                  after_rerun=getattr(args, "after_rerun", False))
@@ -5725,7 +5741,8 @@ def main(argv=None):
                         "or the judge could not grade after a re-run (--after-rejudge), counts as a failed answer "
                         "instead of missing (recorded in <results>/forfeits.json)")
     p_ff.add_argument("--models", required=True, metavar="LABEL", help="the model label (one)")
-    p_ff.add_argument("--case", required=True, metavar="ID", help="the case id of the job")
+    p_ff.add_argument("--case", default=None, metavar="ID",
+                      help="the case id of the job (required, except with --too-long: then it narrows to one case)")
     p_ff.add_argument("--repeat", type=int, default=1, help="the job's repeat (default 1)")
     p_ff.add_argument("--reason", default="", help="why, in plain words (required unless --undo)")
     p_ff.add_argument("--undo", action="store_true", help="remove the record: the job is missing again")
@@ -5737,6 +5754,12 @@ def main(argv=None):
                       help="the job is missing because the context window cut it (ctx_short) and its one re-run was "
                            "made and finished: count it as a failed answer (owner 2026-12-14; checked: the job must "
                            "be missing for that reason now)")
+    p_ff.add_argument("--too-long", action="store_true", dest="too_long",
+                      help="every job of the model skipped because it needs more context than the model's own maximum "
+                           "('needs N ctx > model M') counts as a failed answer (owner 2026-12-16; refused when any "
+                           "such job was served less than --model-max: our plan, re-run it)")
+    p_ff.add_argument("--model-max", type=int, default=None, dest="model_max", metavar="N",
+                      help="with --too-long: the model's own maximum context in tokens (its trained window)")
     p_ff.add_argument("--profile", default=None, help="the board's profile (default: bench45)")
 
     args = parser.parse_args(argv)

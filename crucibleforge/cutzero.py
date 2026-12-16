@@ -22,6 +22,8 @@ def applies(prof: dict | None) -> bool:
 
 #: what a clause says happened to the answers it counts
 KIND_WORDS = {"cut": "cut off", "unreadable": "unreadable by the judge"}
+#: a clause about prompts that did not fit the model's own context (toolong.py, owner 2026-12-16)
+TOO_LONG = "too_long"
 #: the one name the NSFW+ clauses use (the main board's note words never name the adult halves; the site's note
 #: check bars their own names there)
 NSFW_PART = "the NSFW+ test"
@@ -41,6 +43,8 @@ def clauses(model: dict) -> list[dict]:
             if int(c.get("zeroed") or 0):
                 out.append({"part": g.get("label") or _k, "tab": "main", "kind": "cut", "n": int(c["zeroed"]),
                             "of": int(c.get("of") or 0)})
+    # prompts that did not fit the model's own context (report.json ``too_long45``, toolong.clauses)
+    out += [dict(c) for c in model.get("too_long45") or [] if int(c.get("n") or 0)]
     np_ = model.get("nsfw_plus") or {}
     counts = np_.get("counts") or {}
     asks = sum(int((v or {}).get("asks") or 0) for v in counts.values() if isinstance(v, dict))
@@ -58,7 +62,12 @@ def clauses(model: dict) -> list[dict]:
 
 
 def clause_text(c: dict) -> str:
-    """'In <part>, <n> of <of> answers were <cut off | unreadable by the judge>; they count as 0.'"""
+    """'In <part>, <n> of <of> answers were <cut off | unreadable by the judge>; they count as 0.', or for prompts
+    too long for the model: 'In <part>, <n> of <of> prompts did not fit the model's context; they count as 0.'"""
+    if c["kind"] == TOO_LONG:
+        if c["n"] == 1:
+            return f"In {c['part']}, 1 of {c['of']} prompts did not fit the model's context; it counts as 0."
+        return f"In {c['part']}, {c['n']} of {c['of']} prompts did not fit the model's context; they count as 0."
     if c["n"] == 1:
         return f"In {c['part']}, 1 of {c['of']} answers was {KIND_WORDS[c['kind']]}; it counts as 0."
     return f"In {c['part']}, {c['n']} of {c['of']} answers were {KIND_WORDS[c['kind']]}; they count as 0."
