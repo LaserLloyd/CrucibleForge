@@ -102,7 +102,7 @@ def test_clean_tree_passes_and_version_comes_from_the_workflow(repo, bins, tmp_p
     _fake(bins, "uvx")
     res = push(repo, bins, tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert (tmp_path / "lint.log").read_text() == "uvx ruff@7.8.9 check ."
+    assert (tmp_path / "lint.log").read_text(encoding="utf-8") == "uvx ruff@7.8.9 check ."
 
 
 def test_an_unused_import_is_refused_with_ruffs_output(repo, bins, tmp_path):
@@ -121,7 +121,7 @@ def test_ruff_on_path_is_used_when_there_is_no_uvx_and_its_version_is_shown(repo
     res = push(repo, bins, tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     assert "ruff 1.2.3" in res.stdout and "CI uses ruff 7.8.9" in res.stdout
-    assert (tmp_path / "lint.log").read_text() == "ruff check ."
+    assert (tmp_path / "lint.log").read_text(encoding="utf-8") == "ruff check ."
 
 
 def test_no_ruff_at_all_is_one_note_and_the_push_goes_through(repo, bins, tmp_path):
