@@ -68,12 +68,16 @@ def planted(tmp_path: Path) -> tuple[Path, str, str]:
 
 
 def _run_hook(repo: Path, tip: str) -> subprocess.CompletedProcess[str]:
-    """Drive the hook exactly as git does: argv + refs on stdin."""
+    """Drive the hook exactly as git does: argv + refs on stdin.
+
+    Pushes to `dev`: these tests are about the scans, and a push to `main` is a
+    release that the CI gate (tests/test_release_gate_hook.py) judges as well.
+    """
     env = {**os.environ, "PATH": os.environ.get("PATH", "")}
     return subprocess.run(
         ["sh", str(repo / "scripts" / "hooks-pre-push"), "origin",
          "https://example.com/repo.git"],
-        input=f"refs/heads/main {tip} refs/heads/main {ZERO}\n",
+        input=f"refs/heads/dev {tip} refs/heads/dev {ZERO}\n",
         cwd=str(repo), capture_output=True, text=True, encoding="utf-8", env=env, check=False,
     )
 

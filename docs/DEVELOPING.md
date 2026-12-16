@@ -71,3 +71,24 @@ whole trap is that a fresh clone passes without them. Add
 `--require-local-rules` to make that a gate rather than a caption: it exits 2
 when zero were loaded. It belongs in a maintainer's release check, not in CI,
 where the file never exists by design.
+
+### Release gate
+
+A release is a push to `main` or of a tag `v*`. The `pre-push` hook refuses it
+unless the `CI` workflow has a completed, successful run for exactly the commit
+being pushed (for an annotated tag, the commit it points at). Push the commit
+to `dev` first, wait for CI, then release. No run, a run still going, a failed
+run, or an API that cannot be reached all refuse: the gate fails closed. A
+cancelled job counts as not green, so re-run the workflow from the Actions page.
+Pushes to `dev`, `rc*` and other branches are not gated.
+
+```bash
+python3 scripts/ci_status.py <sha>            # 0 green, 1 not green, 2 cannot tell
+python3 scripts/ci_status.py origin/dev --wait 90   # wait for the run to finish
+CF_RELEASE_WITHOUT_CI="<short reason>" git push origin main   # knowing override
+```
+
+The override lets the push through and prints the reason in the hook output; use
+it only on purpose. The status script needs only the standard library and reads
+the public API of the repository named by the remote; set `GITHUB_TOKEN` (or
+`GH_TOKEN`) to lift the anonymous limit of 60 requests an hour.
