@@ -10704,7 +10704,9 @@ def _forfeit_rows(label: str, rows: list[dict], cfg: dict | None) -> list[dict]:
     fix = set(_fix_cases(prof)) if prof else set()
     return _ff45.apply(label, rows, _refusal_case_ids(prof) if prof else frozenset(),
                        lambda r: _forfeit_failed(r, cases.get(r.get("case_id")), r.get("case_id") in fix),
-                       unplaced=lambda rs: _chains.ladder_unplaced(rs, prof))
+                       unplaced=lambda rs, rec: (bool(rec.get("anchor_sha"))
+                                                 and _chains.unit_reply_sha(rs) == rec["anchor_sha"]
+                                                 and _chains.ladder_unplaced(rs, prof)))
 
 
 _PROFILE_IDS_WARNED: list = []

@@ -107,7 +107,11 @@ def overflow_units(units: list[dict], res: dict, cards: dict, cache, judge_model
     """{unit id: n} of the units ``res`` leaves pending that WOULD place if only the judge prompts that did not fit
     its context (``overflow_keys``) were answered "none": n = how many of those prompts the unit needs. A replay on a
     throwaway cache seeded with a copy of the real one and a stub judge that answers only those keys; nothing is
-    written or asked. Names the cause per unit (the units' own cause is then provable, not inferred)."""
+    written or asked. Names the cause per unit (the units' own cause is then provable, not inferred).
+
+    One-sided: only the prompts that failed in the real pass are answered, and placement is adaptive, so a unit
+    whose replay reaches a NEW prompt that would also overflow is not named. A missing name is therefore never
+    proof that the cause was something else; it only means the cause is not shown."""
     if not overflow_keys:
         return {}
     out: dict[str, int] = {}
@@ -127,6 +131,17 @@ def overflow_units(units: list[dict], res: dict, cards: dict, cache, judge_model
         if (got.get(u["unit"]) or {}).get("complete") and asked:
             out[u["unit"]] = len(asked)
     return out
+
+
+def name_overflow(label: str, units: list[dict], res: dict, cards: dict, cache, judge_model: str, check: dict,
+                  windows, own_other, overflow_keys) -> dict[str, int]:
+    """overflow_units, plus one WARNING line per unit it names. The line's wording is parsed by the ops tool
+    (``ladder: <label>/<unit> pending only because <n> judge prompt(s) ...``): a test pins it."""
+    ov = overflow_units(units, res, cards, cache, judge_model, check, windows, own_other, overflow_keys)
+    for uid, k in ov.items():
+        log.warning("ladder: %s/%s pending only because %d judge prompt(s) do not fit the judge's context",
+                    label, uid, k)
+    return ov
 
 
 def make_judge_fn(jc, stats: dict):
@@ -329,11 +344,8 @@ def _run(cfg: dict, prof: dict, labels: list[str], *, windows: list[int], judge_
                 n += 1
             placed[label] = {"placed": n, "pending": sum(1 for r in res.values() if not r.get("complete")),
                              "positions": {u: r.get("position") for u, r in res.items()}}
-            ov = overflow_units(units, res, cards, cache, judge_model, chk, windows, other,
-                                stats.get("overflow_keys") or set())
-            for uid, k in ov.items():
-                log.warning("ladder: %s/%s pending only because %d judge prompt(s) do not fit the judge's context",
-                            label, uid, k)
+            ov = name_overflow(label, units, res, cards, cache, judge_model, chk, windows, other,
+                               stats.get("overflow_keys") or set())
             if ov:
                 placed[label]["overflow_units"] = ov
     finally:

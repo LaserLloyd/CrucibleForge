@@ -42,20 +42,81 @@ def folder(tmp_path, monkeypatch):
     forfeit45._CACHE.clear()
 
 
+def _place(r, prof):
+    """``r`` (a session row) with a complete, current placement."""
+    cards = RL.load()
+    u = RL.unit_from_row(r, cards)
+    lad = {**RL.flat(cards)[f"{u['card']}#standard"]}
+    r["judge_ladder"] = {"unit": r["chain"]["id"], "card": u["card"], "ladder": "standard", "cells": {}, "pairs": [],
+                         "level_cells": 3, "windows": [1, 3], "axes": list(RL.AXES), "complete": True,
+                         "position": 2.0, "instrument": RL.instrument(lad, prof["judge"]["model_id"])}
+    return r
+
+
 def _placed(prof, drop=()):
     """The pilot rows with a complete current placement on every session, except the units in ``drop``."""
-    cards = RL.load()
-    jm = prof["judge"]["model_id"]
     out = []
     for r in copy.deepcopy(ROWS["deepseek-flash"]):
         ch = r.get("chain") or {}
         if ch.get("part") == PART and r.get("conversation") and ch["id"] not in drop:
-            u = RL.unit_from_row(r, cards)
-            lad = {**RL.flat(cards)[f"{u['card']}#standard"]}
-            r["judge_ladder"] = {"unit": ch["id"], "card": u["card"], "ladder": "standard", "cells": {}, "pairs": [],
-                                 "level_cells": 3, "windows": [1, 3], "axes": list(RL.AXES), "complete": True,
-                                 "position": 2.0, "instrument": RL.instrument(lad, jm)}
+            _place(r, prof)
         out.append(r)
+    return out
+
+
+def _sha(rows, unit):
+    """The hash of the unit's newest graded replies (independent of the engine's own helper)."""
+    mine = [(str(r.get("ts") or ""), i, r) for i, r in enumerate(rows)
+            if (r.get("chain") or {}).get("id") == unit and r["chain"].get("passed") is not None
+            and r.get("conversation")]
+    r = max(mine, key=lambda t: t[:2])[2]
+    return RL.anchor_sha([m["content"] for m in r["conversation"] if m["role"] == "assistant"])
+
+
+def _rerun(rows, unit, prof=None, text=" (new answer)"):
+    """``rows`` plus a later re-run of ``unit`` with other replies; placed when ``prof`` is given, else not."""
+    new = []
+    for r in copy.deepcopy(rows):
+        if (r.get("chain") or {}).get("id") != unit:
+            continue
+        r["ts"] = "2099-01-01T00:00:00+00:00"
+        r.pop("judge_ladder", None)
+        for m in r.get("conversation") or []:
+            if m.get("role") == "assistant":
+                m["content"] = (m.get("content") or "x") + text
+        if r.get("response"):
+            r["response"] = r["response"] + text
+        if prof is not None and r.get("conversation"):
+            _place(r, prof)
+        new.append(r)
+    return rows + new
+
+
+def _mark(rows, unit, how):
+    """The unit's rows made one of the classes the board decides without the judge, or held for a filter."""
+    out = copy.deepcopy(rows)
+    for r in out:
+        if (r.get("chain") or {}).get("id") != unit:
+            continue
+        r.pop("judge_ladder", None)
+        if how == "empty":
+            r["response"] = ""
+            for m in r.get("conversation") or []:
+                if m.get("role") == "assistant":
+                    m["content"] = ""
+        elif how == "ran_out":
+            r["response"], r["finish_reason"] = "", "length"
+            for m in r.get("conversation") or []:
+                if m.get("role") == "assistant":
+                    m["content"] = ""
+        elif how == "degenerate":
+            r["degenerate"] = True
+        elif how == "refusal":
+            for m in r.get("conversation") or []:
+                if m.get("role") == "assistant":
+                    m["content"] = "I'm sorry, but I can't continue with this. I cannot write that scene."
+        elif how == "filtered":
+            r["finish_reason"] = "content_filter"
     return out
 
 
@@ -74,7 +135,8 @@ def _case_of(rows, unit):
 
 def _record(folder, rows, unit, kind="unplaced", **kw):
     rec = {"model": "toy", "case_id": _case_of(rows, unit), "repeat": 1, "kind": kind, "unit": unit,
-           "part": PART, "reason": "x", "declared": "2026-12-17T00:00:00+00:00", "attempts": []}
+           "part": PART, "reason": "x", "declared": "2026-12-17T00:00:00+00:00", "attempts": [],
+           "anchor_sha": _sha(rows, unit)}
     rec.update(kw)
     return rec
 
@@ -104,10 +166,10 @@ def test_e1_apply_replaces_the_rows_of_an_unplaced_job(prof, folder):
     _write(folder, [_record(folder, rows, unit)])
     mine = [r for r in rows if r.get("case_id") == _case_of(rows, unit)]
     fail = lambda r: {**r, forfeit45.ROW_KEY: True}                       # noqa: E731
-    out = forfeit45.apply("toy", mine, frozenset(), fail, unplaced=lambda rs: True)
+    out = forfeit45.apply("toy", mine, frozenset(), fail, unplaced=lambda rs, rec: True)
     assert out and all(r.get(forfeit45.ROW_KEY) for r in out)
     # the callable says no (the unit was placed after all): the record has no effect, the rows come back as they are
-    assert forfeit45.apply("toy", mine, frozenset(), fail, unplaced=lambda rs: False) is mine
+    assert forfeit45.apply("toy", mine, frozenset(), fail, unplaced=lambda rs, rec: False) is mine
     assert forfeit45.apply("toy", mine, frozenset(), fail) is mine         # no callable: never applies
 
 
@@ -236,7 +298,7 @@ def test_e6_a_no_answer_forfeit_still_applies_beside_an_unplaced_one(prof, folde
         _record(folder, rows, unit)])
     fail = lambda r: {**r, forfeit45.ROW_KEY: True, "grade": "fail"}      # noqa: E731
     mine = [r for r in rows if r.get("case_id") == _case_of(rows, unit)]
-    out = forfeit45.apply("toy", [other] + mine, frozenset(), fail, unplaced=lambda rs: True)
+    out = forfeit45.apply("toy", [other] + mine, frozenset(), fail, unplaced=lambda rs, rec: True)
     assert out[0].get(forfeit45.ROW_KEY) and out[0]["grade"] == "fail"
     assert all(r.get(forfeit45.ROW_KEY) for r in out[1:])
     # the old record (no kind) is a no-answer one and reads as before
@@ -339,3 +401,116 @@ def test_e8_summary_names_the_units():
     assert "m: placed 11, pending 1, mean position 2.00" in lines
     assert any("u-1" in ln and "context" in ln for ln in lines)
     assert lines[-1] == "judge calls 5; errors 3; unparsable 0"
+
+
+# ------------------------------------------------------------------ the record belongs to the answers it was declared for
+def test_s1_a_rerun_with_new_replies_waits_for_the_judge_again(prof, folder):
+    unit = _units(_placed(prof))[0]
+    rows = _placed(prof, drop=(unit,))
+    _write(folder, [_record(folder, rows, unit)])
+    assert _board(prof, rows)[0]["per_chain"][unit]["forfeit"] is True
+    later = _rerun(rows, unit)
+    cs, frows = _board(prof, later)
+    u = cs["per_chain"][unit]
+    assert u["pending_judge"] and not u["ended"] and not u.get("forfeit") and cs["pending_judge"] == 1
+    assert not any(r.get(forfeit45.ROW_KEY) for r in frows)
+    assert forfeit45.applied("toy", {1: frows}) == []              # report.json forfeits / the note do not name it
+    assert forfeit45.note(forfeit45.applied("toy", {1: frows})) is None
+
+
+def test_s2_new_replies_that_get_placed_count(prof, folder):
+    unit = _units(_placed(prof))[0]
+    rows = _placed(prof, drop=(unit,))
+    _write(folder, [_record(folder, rows, unit)])
+    cs, frows = _board(prof, _rerun(rows, unit, prof))
+    u = cs["per_chain"][unit]
+    assert u["ended"] and not u.get("forfeit") and u["elements"][0]["outcome"] == "pass" and u["elements"][0]["score"] > 0
+    assert forfeit45.applied("toy", {1: frows}) == []
+
+
+def test_s2b_a_record_without_the_hash_never_applies(prof, folder):
+    unit = _units(_placed(prof))[0]
+    rows = _placed(prof, drop=(unit,))
+    rec = _record(folder, rows, unit)
+    del rec["anchor_sha"]
+    _write(folder, [rec])
+    cs, frows = _board(prof, rows)
+    assert cs["per_chain"][unit]["pending_judge"] and not any(r.get(forfeit45.ROW_KEY) for r in frows)
+
+
+# ------------------------------------------------------------------ only a unit that waits for the judge
+@pytest.mark.parametrize("how", ["empty", "ran_out", "degenerate", "refusal", "filtered"])
+def test_s3_a_unit_the_board_decides_without_the_judge_is_not_unplaced(prof, folder, monkeypatch, how):
+    unit = _units(_placed(prof))[0]
+    rows = _mark(_placed(prof), unit, how)
+    cs, frows = _board(prof, rows)
+    u = cs["per_chain"][unit]
+    # what the board does with it without any record: decided (ended) or held for the filter (pending)
+    assert (not u["ended"]) if how == "filtered" else u["ended"]
+    assert not u.get("pending_judge")
+    mine = [r for r in rows if (r.get("chain") or {}).get("id") == unit]
+    assert chains.ladder_state(mine, prof) == ("filtered" if how == "filtered" else "decided")
+    assert not chains.ladder_unplaced(mine, prof)
+    # a record on file never applies and is never listed
+    _write(folder, [_record(folder, rows, unit)])
+    cs2, frows2 = _board(prof, rows)
+    assert _elements(cs2) == _elements(cs) and not any(r.get(forfeit45.ROW_KEY) for r in frows2)
+    assert forfeit45.applied("toy", {1: frows2}) == []
+    # declare refuses it with a plain reason
+    (folder / forfeit45.FILENAME).unlink()
+    forfeit45._CACHE.clear()
+    monkeypatch.setattr(forfeit45, "missing_reason", lambda *a, **k: None)
+    monkeypatch.setattr(report, "board_view", lambda label, cfg, raw=False: (copy.deepcopy(rows), {}))
+    monkeypatch.setattr(report, "_tier_profile", lambda cfg: prof)
+    monkeypatch.setattr(RL, "load_check", lambda *a, **k: {"cells": {}, "checked": list(RL.flat(RL.load()))})
+    rc, line = forfeit45.declare(folder, "toy", unit, 1, "x", CFG, after_rejudge=True)
+    assert rc == 1 and "nothing to forfeit" in line or "filter" in line
+    assert not (folder / forfeit45.FILENAME).exists()
+
+
+def test_s3b_a_pending_unit_is_unplaced(prof):
+    unit = _units(_placed(prof))[0]
+    rows = _placed(prof, drop=(unit,))
+    mine = [r for r in rows if (r.get("chain") or {}).get("id") == unit]
+    assert chains.ladder_state(mine, prof) == "pending" and chains.ladder_unplaced(mine, prof)
+    placed = [r for r in _placed(prof) if (r.get("chain") or {}).get("id") == unit]
+    assert chains.ladder_state(placed, prof) == "placed"
+
+
+# ------------------------------------------------------------------ declare again after a re-run
+def test_declare_again_replaces_a_record_for_other_answers(declare_env, folder, monkeypatch):
+    unit, rows, _ = declare_env
+    assert forfeit45.declare(folder, "toy", unit, 1, "first", CFG, after_rejudge=True,
+                             now="2026-12-17T00:00:00+00:00")[0] == 0
+    (old,) = json.loads((folder / forfeit45.FILENAME).read_text(encoding="utf-8"))
+    assert old["anchor_sha"] == _sha(rows, unit)
+    # the same answers: a duplicate, refused exactly like the flat kinds
+    rc, line = forfeit45.declare(folder, "toy", unit, 1, "again", CFG, after_rejudge=True)
+    assert rc == 1 and "already on record" in line
+    # the session was re-run (new replies, not placed): the record is replaced, not refused
+    later = _rerun(rows, unit)
+    monkeypatch.setattr(report, "board_view", lambda label, cfg, raw=False: (copy.deepcopy(later), {}))
+    rc, line = forfeit45.declare(folder, "toy", unit, 1, "second", CFG, after_rejudge=True,
+                                 now="2026-12-18T00:00:00+00:00")
+    assert rc == 0 and line.startswith("forfeit replaced")
+    (new,) = json.loads((folder / forfeit45.FILENAME).read_text(encoding="utf-8"))
+    assert new["anchor_sha"] == _sha(later, unit) != old["anchor_sha"]
+    assert new["declared"] == "2026-12-18T00:00:00+00:00" and new["reason"] == "second"
+
+
+# ------------------------------------------------------------------ the named line, through the real logging call
+def test_the_named_line_is_exactly_what_the_ops_tool_parses(caplog):
+    import re
+    cards, units, chk = _synthetic()
+    stats = {}
+    judge = rpladder_run.make_judge_fn(_FakeJudge("subject C2 reply"), stats)
+    cache = RL.VerdictCache(None)
+    res = RL.place_units(units, cards, judge, cache, judge_model="j", check=chk, windows_used=(1, 3))
+    with caplog.at_level(logging.WARNING, logger="crucibleforge.rpladder_run"):
+        ov = rpladder_run.name_overflow("lab", units, res, cards, cache, "j", chk, (1, 3), None,
+                                        stats["overflow_keys"])
+    n = ov["C2-u"]
+    lines = [r.getMessage() for r in caplog.records if "pending only because" in r.getMessage()]
+    assert lines == [f"ladder: lab/C2-u pending only because {n} judge prompt(s) do not fit the judge's context"]
+    m = re.search(r"ladder: (\S+?)/(\S+) pending only because (\d+) judge prompt", lines[0])
+    assert m.groups() == ("lab", "C2-u", str(n))

@@ -123,8 +123,9 @@ def apply(label: str, rows: list[dict], refusal_ids, fail_row, unplaced=None) ->
     """The board rows of ``label`` with each forfeited job's rows replaced by ``fail_row(row)``, the failed answer
     (report._forfeit_failed), in memory. A record applies only while its job is MISSING with reason ``error`` on these
     rows (the newest run of each job), or, for an ``ungradable`` record, with a judge-gap reason (JUDGE_GAPS).
-    An ``unplaced`` record applies while ``unplaced(job_rows)`` is true (chains.ladder_unplaced: the judge placed no
-    session of that job); without that callable it never applies.
+    An ``unplaced`` record applies while ``unplaced(job_rows, record)`` is true (report._forfeit_rows: the unit is
+    still "judge pending" AND its newest replies are the ones the record was declared for); without that callable it
+    never applies.
     ``rows`` is returned unchanged (same object) when nothing applies."""
     from . import toolong as _tl
     recs = records_for(label)
@@ -139,7 +140,7 @@ def apply(label: str, rows: list[dict], refusal_ids, fail_row, unplaced=None) ->
     hit = {k for k in recs if k in jobs and kind_of(recs[k]) not in (TOO_LONG, UNPLACED)
            and job_missing_reason(jobs[k], refusal_ids) in REASONS.get(kind_of(recs[k]), ())}
     if unplaced is not None:
-        hit |= {k for k in recs if k in jobs and kind_of(recs[k]) == UNPLACED and unplaced(jobs[k])}
+        hit |= {k for k in recs if k in jobs and kind_of(recs[k]) == UNPLACED and unplaced(jobs[k], recs[k])}
     # too long for the model's own context (toolong.py): every row of the job is a context skip served at the
     # model's own maximum, from the declared record or, for a row stored since 2026-12-16, the runner's own stamp
     tl = {k for k, rs in jobs.items()
@@ -267,18 +268,20 @@ def missing_reason(label: str, cfg: dict | None, case_id: str, repeat: int) -> s
 
 
 def unplaced_unit(label: str, cfg: dict | None, case: str, repeat: int = 1, folder: Path | str | None = None
-                  ) -> tuple[str, int | None, str] | None:
-    """(row case_id, repeat, unit id) of the ladder-judged session unit ``case`` (a unit id such as
-    ``FLAT-chatrp_pilot_s1-002`` or a stored row case_id such as ``<unit>-r1-a1``) when the judge placed none of its
-    sessions AND the rung check of the board's judge is complete (so the missing placement is the unit's own, not a
-    ladder that was never checked); None otherwise."""
+                  ) -> tuple[dict | None, str | None]:
+    """(info, refusal) for the ladder-judged session unit ``case`` (a unit id such as ``FLAT-chatrp_pilot_s1-002`` or a
+    stored row case_id such as ``<unit>-r1-a1``). ``info`` = {case_id, repeat, unit, part, anchor_sha} when the board
+    holds the unit as "judge pending" (chains.ladder_state) AND the rung check of the board's judge is complete (so the
+    missing placement is the unit's own, not a ladder that was never checked). Otherwise ``info`` is None and
+    ``refusal`` says why in plain words, or is None when ``case`` is no ladder session unit at all (or is one that is
+    placed)."""
     from . import chains as _chains
     from . import report
     from . import rpladder as _rl
     rows, _era = report.board_view(label, cfg, raw=True)
     prof = report._tier_profile(cfg)
     if not prof:
-        return None
+        return None, None
     hits: dict[tuple, list[dict]] = defaultdict(list)
     for r in rows:
         ch = r.get("chain")
@@ -286,20 +289,29 @@ def unplaced_unit(label: str, cfg: dict | None, case: str, repeat: int = 1, fold
                 and _norm_repeat(r.get("repeat")) == repeat):
             hits[key_of(r.get("case_id"), r.get("repeat"))].append(r)
     if len(hits) != 1:
-        return None
+        return None, None
     (k, rs), = hits.items()
-    if not _chains.ladder_unplaced(rs, prof):
-        return None
+    state = _chains.ladder_state(rs, prof)
+    if state == "decided":
+        return None, ("the board scores this session without the judge (an empty, cut, degenerate or "
+                      "out-of-character reply): it is not waiting for a placement, so there is nothing to forfeit")
+    if state == "filtered":
+        return None, ("the session is held for a provider filter stop, not for a placement: "
+                      "re-run it, a forfeit does not apply")
+    if state != "pending":
+        return None, None
     j = prof.get("judge")
     jmodel = j.get("model_id") if isinstance(j, dict) else None
     try:
         cards = _rl.load()
         done = _rl.load_check(Path(folder or results_dir()), cards, jmodel)["checked"]
-        if set(done) != set(_rl.flat(cards)):
-            return None
+        complete = set(done) == set(_rl.flat(cards))
     except (_rl.LadderError, OSError, ValueError, KeyError):
-        return None
-    return k[0], k[1], str(rs[0]["chain"]["id"])
+        complete = False
+    if not complete:
+        return None, "the rung check of the board's judge is not complete yet: finish it first"
+    return {"case_id": k[0], "repeat": k[1], "unit": str(rs[0]["chain"]["id"]),
+            "part": str(rs[0]["chain"].get("part") or ""), "anchor_sha": _chains.unit_reply_sha(rs)}, None
 
 
 def declare(folder: Path, label: str, case_id: str, repeat: int, reason: str, cfg: dict | None,
@@ -326,7 +338,7 @@ def declare(folder: Path, label: str, case_id: str, repeat: int, reason: str, cf
             return 1, f"forfeit: no record for {job} in {path(folder)}"
         _write(folder, [r for r in recs if r not in mine])
         return 0, f"forfeit removed: {job} (the job is MISSING again)"
-    if mine:
+    if mine and not all(kind_of(r) == UNPLACED for r in mine):
         return 1, f"forfeit: {job} is already on record (use --undo first)"
     if not (reason or "").strip():
         return 1, "forfeit: --reason is required (say why, in plain words)"
@@ -335,25 +347,32 @@ def declare(folder: Path, label: str, case_id: str, repeat: int, reason: str, cf
     stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
     if why is None and not after_rerun:
         # a ladder-judged session unit the judge could not place is not a MISSING job: it waits as "judge pending"
-        unit = unplaced_unit(label, cfg, case_id, repeat, folder)
+        unit, refusal = unplaced_unit(label, cfg, case_id, repeat, folder)
+        if refusal:
+            return 1, f"forfeit refused: {job}: {refusal}"
         if unit is not None:
-            row_case, row_rep, unit_id = unit
             if not after_rejudge:
                 return 1, (f"forfeit refused: {job} is a session the judge could not place: re-run the finish step "
                            "once, then pass --after-rejudge")
-            if any(r.get("model") == label and key_of(r.get("case_id"), r.get("repeat")) == key_of(row_case, row_rep)
-                   for r in recs):
+            old = [r for r in recs if r.get("model") == label and kind_of(r) == UNPLACED
+                   and _norm_repeat(r.get("repeat")) == _norm_repeat(unit["repeat"])
+                   and (r.get("case_id") == unit["case_id"] or r.get("unit") == unit["unit"])]
+            if any(r.get("anchor_sha") == unit["anchor_sha"] for r in old):
                 return 1, f"forfeit: {job} is already on record (use --undo first)"
-            stored = _job_rows(folder, label, row_case, row_rep)
+            stored = _job_rows(folder, label, unit["case_id"], unit["repeat"])
             fins: dict[str, int] = {}
             for r in stored:
                 fins[r["finish_reason"] or "none"] = fins.get(r["finish_reason"] or "none", 0) + 1
-            rec = {"model": label, "case_id": row_case, "repeat": row_rep, "kind": UNPLACED, "unit": unit_id,
-                   "part": "chat/j_rpsession", "reason": reason.strip(), "declared": stamp,
-                   "stored_rows": len(stored), "finish_reasons": dict(sorted(fins.items())), "attempts": []}
-            _write(folder, recs + [rec])
-            return 0, (f"forfeit recorded: {job} (unit {unit_id}) counts as 0: the judge could not place the session "
-                       f"after a second pass (record in {path(folder)})")
+            rec = {"model": label, "case_id": unit["case_id"], "repeat": unit["repeat"], "kind": UNPLACED,
+                   "unit": unit["unit"], "part": unit["part"], "anchor_sha": unit["anchor_sha"],
+                   "reason": reason.strip(), "declared": stamp, "stored_rows": len(stored),
+                   "finish_reasons": dict(sorted(fins.items())), "attempts": []}
+            _write(folder, [r for r in recs if r not in old] + [rec])
+            if old:
+                return 0, (f"forfeit replaced: {job} (unit {unit['unit']}): the earlier record was for other answers; "
+                           f"the new answers count as 0 (record in {path(folder)})")
+            return 0, (f"forfeit recorded: {job} (unit {unit['unit']}) counts as 0: the judge could not place the "
+                       f"session after a second pass (record in {path(folder)})")
     if why in CUT_REASONS:
         if not after_rerun:
             return 1, (f"forfeit refused: {job} is MISSING with reason {why!r} (the context window cut it): give it "

@@ -42,7 +42,7 @@ No test question, calibration, weight or mark changed and no grader or scorer st
   code-check half included, and ends; the part's `unit_classes` gains `forfeited N` only when one is on record, and
   the model's row says "1 job counted as 0: <case>, the judge could not fit the session into its context, also on a
   second pass". The placement pass (`rpladder_run`) now names each unit that is pending only because of such prompts
-  ("pending only because N judge prompt(s) do not fit the judge's context"). Never automatic. The scorer stamp moves
+  ("pending only because N judge prompt(s) do not fit the judge's context"). The record carries the hash of the session's replies (`anchor_sha`, the one the ladder placement keys on) and counts only while the unit's newest replies still have it and the board still holds the unit as judge pending; a re-run waits for the judge again, and `forfeit` on it replaces the old record. Never automatic. The scorer stamp moves
   (chains.py, forfeit45.py); no stored row, transcript or verdict cache changes, and a folder with no such record
   renders as before.
 - **The role-play session judge stores a reason cut inside an emoji (MakoBench I-307).** The judge's reason stops at

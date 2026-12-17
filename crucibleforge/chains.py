@@ -1869,24 +1869,60 @@ def _newest_ladder(rows: list[dict], prof: dict | None) -> dict[tuple, dict]:
     return {k: v[1] for k, v in out.items()}
 
 
-def ladder_unplaced(rows: list[dict], prof: dict | None) -> bool:
-    """True when ``rows`` (the rows of ONE session job) belong to a ladder-mode section, their newest graded block is
-    judged, and no complete, current placement exists for it: the judge could not place the unit (for instance a
-    session that does not fit its context). A unit with a placement, a unit of another judge mode and a job with no
-    graded block are never unplaced."""
+def unit_reply_sha(rows: list[dict]) -> str | None:
+    """The hash the ladder placement keys on (rpladder.anchor_sha) of the assistant replies of the newest graded row
+    of one session unit that carries its conversation: which answers a placement, or a forfeit record, belongs to.
+    None when the unit has no such row."""
+    from . import rpladder as _rl
+    best = None
+    for i, r in enumerate(rows):
+        ch = r.get("chain")
+        if not ch or ch.get("passed") is None or not r.get("conversation"):
+            continue
+        stamp = (str(r.get("ts") or ""), i)
+        if best is None or stamp >= best[0]:
+            best = (stamp, r)
+    if best is None:
+        return None
+    return _rl.anchor_sha([m.get("content") or "" for m in best[1]["conversation"] if m.get("role") == "assistant"])
+
+
+def ladder_state(rows: list[dict], prof: dict | None) -> str:
+    """What the board does with ONE session job of a ladder-mode section: ``pending`` (judged, no complete current
+    placement and nothing decides it without the judge: it waits as "judge pending"), ``placed``, ``decided`` (an
+    empty, degenerate, cut or out-of-character-refusal unit, scored without the judge), ``filtered`` (held for a
+    provider filter stop) or ``none`` (not a graded, judged unit of a ladder-mode section)."""
     chain_rows = [r for r in rows if r.get("chain")]
-    if not chain_rows:
-        return False
     chains_ = (prof or {}).get("chains") or {}
-    if not any(isinstance(chains_.get(r["chain"].get("part")), dict)
-               and (chains_[r["chain"]["part"]].get("judge_mode") or {}).get("kind") == "ladder"
-               for r in chain_rows):
-        return False
+    secs = [dict(chains_[r["chain"]["part"]], part=r["chain"]["part"]) for r in chain_rows
+            if isinstance(chains_.get(r["chain"].get("part")), dict)
+            and (chains_[r["chain"]["part"]].get("judge_mode") or {}).get("kind") == "ladder"]
+    if not secs:
+        return "none"
+    sec, jmode = secs[0], secs[0]["judge_mode"]
     blocks = _newest_blocks(chain_rows)
-    if not blocks:
-        return False
-    placed = _newest_ladder(chain_rows, prof)
-    return any(k[1:] == (1, 1) and blk.get("judged") and k not in placed for k, blk in blocks.items())
+    k = next((k for k in blocks if k[1:] == (1, 1)), None)
+    blk = blocks.get(k) if k else None
+    if not blk or not blk.get("judged"):
+        return "none"
+    if k in _newest_ladder(chain_rows, prof):
+        return "placed"
+    fin = next((r for r in chain_rows if r["chain"] is blk), None) or {}
+    fts = fin.get("ts")
+    urows = [r for r in chain_rows if fts is None or r.get("ts") == fts] or [fin]
+    if not adult_section(sec) and any(_filtered(r) for r in urows):
+        return "filtered"
+    if rubric_decided(blk, urows) is not None or refusal_piece(blk, urows, jmode) is not None:
+        return "decided"
+    return "pending"
+
+
+def ladder_unplaced(rows: list[dict], prof: dict | None) -> bool:
+    """True exactly when the board holds ``rows`` (ONE session job of a ladder-mode section) as "judge pending":
+    judged, no complete current placement, and not decided without the judge (empty, degenerate, cut, refusal) nor
+    held for a provider filter. A unit with a placement, of another judge mode, or with no graded block is never
+    unplaced."""
+    return ladder_state(rows, prof) == "pending"
 
 
 def ladder_element(blk: dict, rec: dict, jm: dict) -> dict:
