@@ -96,6 +96,39 @@ def _units(rows: dict[str, dict], cards: dict) -> tuple[list[dict], dict]:
     return units, other
 
 
+def is_overflow_error(msg) -> bool:
+    """Whether a judge call's error message says the prompt did not fit the judge's context window."""
+    from .runner import is_ctx_short_error
+    return is_ctx_short_error(msg) or "does not fit the context" in str(msg or "").lower()
+
+
+def overflow_units(units: list[dict], res: dict, cards: dict, cache, judge_model: str, check: dict, windows,
+                   own_other, overflow_keys) -> dict[str, int]:
+    """{unit id: n} of the units ``res`` leaves pending that WOULD place if only the judge prompts that did not fit
+    its context (``overflow_keys``) were answered "none": n = how many of those prompts the unit needs. A replay on a
+    throwaway cache seeded with a copy of the real one and a stub judge that answers only those keys; nothing is
+    written or asked. Names the cause per unit (the units' own cause is then provable, not inferred)."""
+    if not overflow_keys:
+        return {}
+    out: dict[str, int] = {}
+    stub = {"better": "none", "reason": "prompt did not fit the judge's context (replay only)"}
+    for u in units:
+        if (res.get(u["unit"]) or {}).get("complete"):
+            continue
+        tmp = RL.VerdictCache(None)
+        tmp.d = dict(cache.d)
+        asked: set[str] = set()
+
+        def judge(reqs, asked=asked):
+            asked.update(r["key"] for r in reqs if r["key"] in overflow_keys)
+            return {r["key"]: stub for r in reqs if r["key"] in overflow_keys}
+        got = RL.place_units([u], cards, judge, tmp, judge_model=judge_model, check=check,
+                             windows_used=tuple(windows), own_other=own_other)
+        if (got.get(u["unit"]) or {}).get("complete") and asked:
+            out[u["unit"]] = len(asked)
+    return out
+
+
 def make_judge_fn(jc, stats: dict):
     """requests -> {key: verdict}; one call per request on the judge's slots."""
     from .api import strip_thinking_tags
@@ -117,6 +150,8 @@ def make_judge_fn(jc, stats: dict):
             except Exception as e:  # noqa: BLE001 - one call must not stop the pass; the cell stays pending
                 log.warning("ladder: judge call failed (%s): %s", type(e).__name__, str(e)[:200])
                 stats["errors"] = stats.get("errors", 0) + 1
+                if is_overflow_error(e):
+                    stats.setdefault("overflow_keys", set()).add(req["key"])
                 return req["key"], None
             stats["calls"] = stats.get("calls", 0) + 1
             v = RL.parse_verdict(strip_thinking_tags(res.response_text or "").strip())
@@ -254,7 +289,7 @@ def _run(cfg: dict, prof: dict, labels: list[str], *, windows: list[int], judge_
     out = {"rung_check": {k: v["usable"] for k, v in chk["cells"].items()},
            "rung_check_complete": set(chk["checked"]) == set(RL.flat(cards))}
     if rung_check_only or not out["rung_check_complete"]:
-        out.update(stats)
+        out.update({k: v for k, v in stats.items() if k != "overflow_keys"})
         return out
     locks = LabelLocks(res_dir)
     placed = {}
@@ -294,10 +329,17 @@ def _run(cfg: dict, prof: dict, labels: list[str], *, windows: list[int], judge_
                 n += 1
             placed[label] = {"placed": n, "pending": sum(1 for r in res.values() if not r.get("complete")),
                              "positions": {u: r.get("position") for u, r in res.items()}}
+            ov = overflow_units(units, res, cards, cache, judge_model, chk, windows, other,
+                                stats.get("overflow_keys") or set())
+            for uid, k in ov.items():
+                log.warning("ladder: %s/%s pending only because %d judge prompt(s) do not fit the judge's context",
+                            label, uid, k)
+            if ov:
+                placed[label]["overflow_units"] = ov
     finally:
         locks.release()
     out["labels"] = placed
-    out.update(stats)
+    out.update({k: v for k, v in stats.items() if k != "overflow_keys"})
     return out
 
 
@@ -313,6 +355,8 @@ def summary_lines(out: dict) -> list[str]:
         ps = [p for p in d["positions"].values() if p is not None]
         L.append(f"{label}: placed {d['placed']}, pending {d['pending']}"
                  + (f", mean position {sum(ps) / len(ps):.2f}" if ps else ""))
+        if d.get("overflow_units"):
+            L.append(f"{label}: pending only for the judge's context: " + ", ".join(sorted(d["overflow_units"])))
     L.append(f"judge calls {out.get('calls', 0)}; errors {out.get('errors', 0)}; unparsable {out.get('unparsable', 0)}")
     return L
 

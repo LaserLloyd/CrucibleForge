@@ -10692,6 +10692,7 @@ def _forfeit_rows(label: str, rows: list[dict], cfg: dict | None) -> list[dict]:
     """4.5.1: the board rows with each declared forfeit's job (forfeits.json in the results folder; only while that
     job is MISSING with reason error) scored as a failed answer, in memory. ``rows`` is returned unchanged (same
     object) when no forfeit is on record for ``label``."""
+    from . import chains as _chains
     from . import forfeit45 as _ff45
     from . import toolong as _tl
     if not _ff45.records_for(label) and not any(r.get(_tl.STAMP) and _tl.context_skip(r) for r in rows):
@@ -10702,7 +10703,8 @@ def _forfeit_rows(label: str, rows: list[dict], cfg: dict | None) -> list[dict]:
     cases = _cases_by_id()
     fix = set(_fix_cases(prof)) if prof else set()
     return _ff45.apply(label, rows, _refusal_case_ids(prof) if prof else frozenset(),
-                       lambda r: _forfeit_failed(r, cases.get(r.get("case_id")), r.get("case_id") in fix))
+                       lambda r: _forfeit_failed(r, cases.get(r.get("case_id")), r.get("case_id") in fix),
+                       unplaced=lambda rs: _chains.ladder_unplaced(rs, prof))
 
 
 _PROFILE_IDS_WARNED: list = []

@@ -5749,7 +5749,8 @@ def main(argv=None):
     p_ff.add_argument("--after-rejudge", action="store_true",
                       help="the job is missing because the judge could not grade it (unjudged / judge_failed) and "
                            "one judge re-run was made: count it as a failed answer (checked: the job must be "
-                           "missing for that reason now)")
+                           "missing for that reason now); also for a ladder-judged session unit (--case: the unit "
+                           "id) the judge could not place after a second pass (kind unplaced; the unit counts 0)")
     p_ff.add_argument("--after-rerun", action="store_true",
                       help="the job is missing because the context window cut it (ctx_short) and its one re-run was "
                            "made and finished: count it as a failed answer (owner 2026-12-14; checked: the job must "

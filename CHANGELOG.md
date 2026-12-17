@@ -34,6 +34,17 @@ No test question, calibration, weight or mark changed and no grader or scorer st
   counted as 0: <case>, the judge could not grade the answer after a second pass". Records written before carry no
   kind and are read as `no_answer`.
 
+- **A session the judge cannot fit counts as 0 (MakoBench I-346, I-347).** A role-play session whose judge prompts
+  do not fit the judge's own context could never be placed on the ladder: the unit stayed "judge pending" and the
+  model was never ranked. `forfeit --models LABEL --case UNIT --after-rejudge --reason "..."` (UNIT = the unit id or
+  the stored row case id) now records it (kind `unplaced`, with the unit and part), refused unless no session of the
+  unit is placed and the rung check of the board's judge is complete. The unit then counts 0 for the whole piece, its
+  code-check half included, and ends; the part's `unit_classes` gains `forfeited N` only when one is on record, and
+  the model's row says "1 job counted as 0: <case>, the judge could not fit the session into its context, also on a
+  second pass". The placement pass (`rpladder_run`) now names each unit that is pending only because of such prompts
+  ("pending only because N judge prompt(s) do not fit the judge's context"). Never automatic. The scorer stamp moves
+  (chains.py, forfeit45.py); no stored row, transcript or verdict cache changes, and a folder with no such record
+  renders as before.
 - **The role-play session judge stores a reason cut inside an emoji (MakoBench I-307).** The judge's reason stops at
   300 characters; one ending in half of an escaped emoji held a lone surrogate, the verdict cache could not write it
   ("surrogates not allowed") and the finishing step failed every time. The reason is now cleaned like the replies where the judge's

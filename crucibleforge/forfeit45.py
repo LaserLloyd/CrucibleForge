@@ -49,6 +49,9 @@ CUT = "cut"
 #: ... or a job skipped because it needs more context than the model's own maximum (toolong.py; not a MISSING job:
 #: a skipped row is never scored and never missing, so its part is "not fully measured")
 TOO_LONG = "too_long"
+#: ... or a ladder-judged session unit the judge could not place, also on a second pass (a session that does not fit
+#: the judge's context). Not a MISSING job: the unit waits as "judge pending" until this record counts it 0
+UNPLACED = "unplaced"
 #: the missing reason a context-window cut has (scoring45.job_missing_reason)
 CUT_REASONS = ("ctx_short",)
 #: a cut job is zeroed only when it is stored from at least this many bench runs: the first run and its one re-run
@@ -116,10 +119,12 @@ def records_for(label: str, folder: Path | str | None = None) -> dict[tuple, dic
             if r.get("model") == label and r.get("case_id")}
 
 
-def apply(label: str, rows: list[dict], refusal_ids, fail_row) -> list[dict]:
+def apply(label: str, rows: list[dict], refusal_ids, fail_row, unplaced=None) -> list[dict]:
     """The board rows of ``label`` with each forfeited job's rows replaced by ``fail_row(row)``, the failed answer
     (report._forfeit_failed), in memory. A record applies only while its job is MISSING with reason ``error`` on these
     rows (the newest run of each job), or, for an ``ungradable`` record, with a judge-gap reason (JUDGE_GAPS).
+    An ``unplaced`` record applies while ``unplaced(job_rows)`` is true (chains.ladder_unplaced: the judge placed no
+    session of that job); without that callable it never applies.
     ``rows`` is returned unchanged (same object) when nothing applies."""
     from . import toolong as _tl
     recs = records_for(label)
@@ -131,8 +136,10 @@ def apply(label: str, rows: list[dict], refusal_ids, fail_row) -> list[dict]:
     for r in rows:
         if r.get("category") != "perf":
             jobs[key_of(r.get("case_id"), r.get("repeat"))].append(r)
-    hit = {k for k in recs if k in jobs and kind_of(recs[k]) != TOO_LONG
+    hit = {k for k in recs if k in jobs and kind_of(recs[k]) not in (TOO_LONG, UNPLACED)
            and job_missing_reason(jobs[k], refusal_ids) in REASONS.get(kind_of(recs[k]), ())}
+    if unplaced is not None:
+        hit |= {k for k in recs if k in jobs and kind_of(recs[k]) == UNPLACED and unplaced(jobs[k])}
     # too long for the model's own context (toolong.py): every row of the job is a context skip served at the
     # model's own maximum, from the declared record or, for a row stored since 2026-12-16, the runner's own stamp
     tl = {k for k, rs in jobs.items()
@@ -198,6 +205,8 @@ def note(forfeits: list[dict]) -> str | None:
             return "the judge could not grade the answer after a second pass"
         if kind_of(f) == CUT:
             return "the prompt did not fit the context window, also after a re-run"
+        if kind_of(f) == UNPLACED:
+            return "the judge could not fit the session into its context, also on a second pass"
         return f"the provider never answered in {f.get('attempts') or 'several'} tries"
 
     if n == 1:
@@ -257,6 +266,42 @@ def missing_reason(label: str, cfg: dict | None, case_id: str, repeat: int) -> s
     return None
 
 
+def unplaced_unit(label: str, cfg: dict | None, case: str, repeat: int = 1, folder: Path | str | None = None
+                  ) -> tuple[str, int | None, str] | None:
+    """(row case_id, repeat, unit id) of the ladder-judged session unit ``case`` (a unit id such as
+    ``FLAT-chatrp_pilot_s1-002`` or a stored row case_id such as ``<unit>-r1-a1``) when the judge placed none of its
+    sessions AND the rung check of the board's judge is complete (so the missing placement is the unit's own, not a
+    ladder that was never checked); None otherwise."""
+    from . import chains as _chains
+    from . import report
+    from . import rpladder as _rl
+    rows, _era = report.board_view(label, cfg, raw=True)
+    prof = report._tier_profile(cfg)
+    if not prof:
+        return None
+    hits: dict[tuple, list[dict]] = defaultdict(list)
+    for r in rows:
+        ch = r.get("chain")
+        if (isinstance(ch, dict) and case in (ch.get("id"), r.get("case_id"))
+                and _norm_repeat(r.get("repeat")) == repeat):
+            hits[key_of(r.get("case_id"), r.get("repeat"))].append(r)
+    if len(hits) != 1:
+        return None
+    (k, rs), = hits.items()
+    if not _chains.ladder_unplaced(rs, prof):
+        return None
+    j = prof.get("judge")
+    jmodel = j.get("model_id") if isinstance(j, dict) else None
+    try:
+        cards = _rl.load()
+        done = _rl.load_check(Path(folder or results_dir()), cards, jmodel)["checked"]
+        if set(done) != set(_rl.flat(cards)):
+            return None
+    except (_rl.LadderError, OSError, ValueError, KeyError):
+        return None
+    return k[0], k[1], str(rs[0]["chain"]["id"])
+
+
 def declare(folder: Path, label: str, case_id: str, repeat: int, reason: str, cfg: dict | None,
             undo: bool = False, now: str | None = None, after_rejudge: bool = False,
             after_rerun: bool = False) -> tuple[int, str]:
@@ -272,6 +317,10 @@ def declare(folder: Path, label: str, case_id: str, repeat: int, reason: str, cf
     k = key_of(case_id, repeat)
     mine = [r for r in recs if r.get("model") == label and key_of(r.get("case_id"), r.get("repeat")) == k]
     job = f"{label} {case_id} repeat {repeat}"
+    if not mine:
+        # an unplaced record is stored under the session row's case_id; a unit id names it too (--undo, duplicates)
+        mine = [r for r in recs if r.get("model") == label and kind_of(r) == UNPLACED and r.get("unit") == case_id
+                and _norm_repeat(r.get("repeat")) == _norm_repeat(repeat)]
     if undo:
         if not mine:
             return 1, f"forfeit: no record for {job} in {path(folder)}"
@@ -284,6 +333,27 @@ def declare(folder: Path, label: str, case_id: str, repeat: int, reason: str, cf
     errs = _error_attempts(folder, label, case_id, repeat)
     why = missing_reason(label, cfg, case_id, repeat)
     stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if why is None and not after_rerun:
+        # a ladder-judged session unit the judge could not place is not a MISSING job: it waits as "judge pending"
+        unit = unplaced_unit(label, cfg, case_id, repeat, folder)
+        if unit is not None:
+            row_case, row_rep, unit_id = unit
+            if not after_rejudge:
+                return 1, (f"forfeit refused: {job} is a session the judge could not place: re-run the finish step "
+                           "once, then pass --after-rejudge")
+            if any(r.get("model") == label and key_of(r.get("case_id"), r.get("repeat")) == key_of(row_case, row_rep)
+                   for r in recs):
+                return 1, f"forfeit: {job} is already on record (use --undo first)"
+            stored = _job_rows(folder, label, row_case, row_rep)
+            fins: dict[str, int] = {}
+            for r in stored:
+                fins[r["finish_reason"] or "none"] = fins.get(r["finish_reason"] or "none", 0) + 1
+            rec = {"model": label, "case_id": row_case, "repeat": row_rep, "kind": UNPLACED, "unit": unit_id,
+                   "part": "chat/j_rpsession", "reason": reason.strip(), "declared": stamp,
+                   "stored_rows": len(stored), "finish_reasons": dict(sorted(fins.items())), "attempts": []}
+            _write(folder, recs + [rec])
+            return 0, (f"forfeit recorded: {job} (unit {unit_id}) counts as 0: the judge could not place the session "
+                       f"after a second pass (record in {path(folder)})")
     if why in CUT_REASONS:
         if not after_rerun:
             return 1, (f"forfeit refused: {job} is MISSING with reason {why!r} (the context window cut it): give it "

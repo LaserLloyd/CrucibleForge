@@ -1869,6 +1869,26 @@ def _newest_ladder(rows: list[dict], prof: dict | None) -> dict[tuple, dict]:
     return {k: v[1] for k, v in out.items()}
 
 
+def ladder_unplaced(rows: list[dict], prof: dict | None) -> bool:
+    """True when ``rows`` (the rows of ONE session job) belong to a ladder-mode section, their newest graded block is
+    judged, and no complete, current placement exists for it: the judge could not place the unit (for instance a
+    session that does not fit its context). A unit with a placement, a unit of another judge mode and a job with no
+    graded block are never unplaced."""
+    chain_rows = [r for r in rows if r.get("chain")]
+    if not chain_rows:
+        return False
+    chains_ = (prof or {}).get("chains") or {}
+    if not any(isinstance(chains_.get(r["chain"].get("part")), dict)
+               and (chains_[r["chain"]["part"]].get("judge_mode") or {}).get("kind") == "ladder"
+               for r in chain_rows):
+        return False
+    blocks = _newest_blocks(chain_rows)
+    if not blocks:
+        return False
+    placed = _newest_ladder(chain_rows, prof)
+    return any(k[1:] == (1, 1) and blk.get("judged") and k not in placed for k, blk in blocks.items())
+
+
 def ladder_element(blk: dict, rec: dict, jm: dict) -> dict:
     """A ladder-mode unit's one element: (1 - code_weight) x position / 4 + code_weight x the code share.
     When its card has no usable ladder axis (lead 2026-11-15: "not judged on this card: no valid ladder" and the
@@ -1920,14 +1940,17 @@ def line_loop(text: str) -> bool:
 #: the run's empty-reply chain) / degenerate score 0; cut = at its ceiling (the part's ``ran_out`` rule: excluded
 #: and counted toward the 25 % rule, or 0); pending = no usable verdict yet.
 UNIT_CLASSES = ("judged", "refused", "softened", "empty", "degenerate", "cut", "pending")
+#: a class that appears in a part's ``unit_classes`` only when it is non-zero (no report.json change otherwise): a
+#: session unit the judge could not place that has a declared forfeit (forfeit45.UNPLACED), counted 0
+EXTRA_UNIT_CLASSES = ("forfeited",)
 _UNIT_CLASS_OF = {"pass": "judged", "refused": "refused", "filtered": "refused", "empty": "empty",
-                  "softened": "softened",
+                  "softened": "softened", "forfeit": "forfeited",
                   "degenerate": "degenerate", "ran out": "cut"}
 
 
 def unit_classes_text(uc: dict | None) -> str:
     """"judged 21, cut 2, degenerate 1" (the non-zero classes, in UNIT_CLASSES order); "" when none."""
-    return ", ".join(f"{k} {uc[k]}" for k in UNIT_CLASSES if uc and uc.get(k))
+    return ", ".join(f"{k} {uc[k]}" for k in UNIT_CLASSES + EXTRA_UNIT_CLASSES if uc and uc.get(k))
 
 
 def rubric_decided(blk: dict, rows: list[dict]) -> dict | None:
@@ -2411,6 +2434,13 @@ def section_stats(rows: list[dict], prof: dict | None, mult: dict | None = None)
                         if dec is None and not scorer and blk.get("judged"):
                             dec = refusal_piece(blk, [r for r in by_chain.get(c["id"], [])
                                                       if fts is None or r.get("ts") == fts] or [fin], jmode)
+                        from . import forfeit45 as _ff45
+                        if dec is None and is_ladder and jdg is None and fin.get(_ff45.ROW_KEY):
+                            # a declared forfeit (forfeit45.UNPLACED): the judge could not place this session after
+                            # a second pass; the whole piece counts 0, its code-check half included
+                            dec = {"id": f"{blk.get('id', c['id'])}-jladder", "score": 0.0, "source": "judge",
+                                   "outcome": "forfeit"}
+                            per[c["id"]]["forfeit"] = True
                     if dec is not None:
                         continue_unit = True
                     elif filt_hold:
@@ -2517,14 +2547,16 @@ def section_stats(rows: list[dict], prof: dict | None, mult: dict | None = None)
                     if continue_unit:
                         if sels:
                             els = list(sels)
-                            ucls[_UNIT_CLASS_OF.get(els[0].get("outcome"), "judged")] += 1
+                            _k = _UNIT_CLASS_OF.get(els[0].get("outcome"), "judged")
+                            ucls[_k] = ucls.get(_k, 0) + 1
                         elif jmode:
                             # rubric mode: the piece is its rubric element (code elements are on record in
                             # the block, not scored here); a filtered row is a 0 piece
                             els = [rub_el] if rub_el is not None else [
                                 {"id": f"{blk.get('id', c['id'])}-jrubric", "score": 0.0, "source": "judge",
                                  "outcome": "filtered"}]
-                            ucls[_UNIT_CLASS_OF.get(els[0].get("outcome"), "judged")] += 1
+                            _k = _UNIT_CLASS_OF.get(els[0].get("outcome"), "judged")
+                            ucls[_k] = ucls.get(_k, 0) + 1
                         else:
                             els = board_elements(blk, jdg, gate)
                         eng = float(eng_fn(fin)) if eng_fn and fin else 1.0
