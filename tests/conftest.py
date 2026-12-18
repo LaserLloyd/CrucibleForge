@@ -554,3 +554,39 @@ def pytest_runtest_makereport(item, call):
     if reason:
         rep.outcome = "skipped"
         rep.longrepr = (str(item.path), item.location[1] or 0, f"Skipped: {reason}")
+
+
+# --------------------------------------------------------------------------------------------
+# On GitHub Actions every failed test is named in an annotation. A job's log needs a signed-in reader; its
+# annotations do not, and `Process completed with exit code 1` says nothing about which test it was (the runs of
+# 2026-12-19 on Windows and macOS could not be read from the release gate for that reason).
+# --------------------------------------------------------------------------------------------
+_GH_ANNOTATION_LIMIT = 10     # GitHub shows at most 10 error annotations of one step
+
+
+def _gh_escape(text: str, title: bool = False) -> str:
+    out = str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return out.replace(":", "%3A").replace(",", "%2C") if title else out
+
+
+def gh_failure_annotations(reports, limit: int = _GH_ANNOTATION_LIMIT) -> list[str]:
+    """One `::error` workflow command per failed report (test id as the title, the failure's own first message as
+    the text), at most `limit`; when more failed, the last line counts the rest."""
+    reports = list(reports)
+    lines = []
+    for rep in reports[:limit]:
+        crash = getattr(getattr(rep, "longrepr", None), "reprcrash", None)
+        msg = getattr(crash, "message", None) or str(getattr(rep, "longrepr", "") or "")
+        msg = " ".join(msg.split())[:400] or "no message"
+        lines.append(f"::error title={_gh_escape('FAILED ' + str(rep.nodeid)[:180], title=True)}::{_gh_escape(msg)}")
+    if len(reports) > limit:
+        lines.append(f"::error title=More failed tests::{len(reports) - limit} more failed test(s) not listed here")
+    return lines
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    failed = list(terminalreporter.stats.get("failed", [])) + list(terminalreporter.stats.get("error", []))
+    for line in gh_failure_annotations(failed):
+        terminalreporter.write_line(line)
