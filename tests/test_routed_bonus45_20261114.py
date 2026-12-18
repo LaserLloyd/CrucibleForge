@@ -190,9 +190,10 @@ def test_pack_unit_shares_one_unit_per_question_repeats_pooled(monkeypatch):
     monkeypatch.setattr(report, "_judged_weights", lambda w: True)
     share = {"Q1": 100.0, "Q2": 50.0}
 
-    def fake_stats(label, cfg, rows=None, meta=None, era=None):
+    def fake_stats(label, cfg, rows=None, meta=None, era=None, bank_expected=None):
         cid = rows[0]["case_id"]
         assert len({r["case_id"] for r in rows}) == 1          # one question per unit
+        assert bank_expected == [cid]                          # scored over that question alone (2026-12-18)
         return {"cid": cid, "n": len(rows), "pending_judge": cid == "Q3"}
     monkeypatch.setattr(report, "model_stats", fake_stats)
     monkeypatch.setattr(report, "scorecard",

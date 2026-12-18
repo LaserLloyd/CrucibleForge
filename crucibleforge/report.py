@@ -8402,7 +8402,7 @@ def pack_unit_shares(prof: dict, label: str, cfg: dict | None, rows: list[dict],
         sw = _set_weights(prof, [cid], p.get("scoring"))
         if not sw:
             continue
-        ls = model_stats(label, cfg, rows=rs, meta=meta, era=era)
+        ls = model_stats(label, cfg, rows=rs, meta=meta, era=era, bank_expected=[cid])
         if ls.get("pending_judge") and _judged_weights(sw):
             continue
         v = scorecard(ls, {d["group"]: sw}, partial=partial)[d["group"]]

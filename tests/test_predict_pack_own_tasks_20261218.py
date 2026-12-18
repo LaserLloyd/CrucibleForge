@@ -84,3 +84,14 @@ def test_standard_code_bank_statistic_is_unchanged(monkeypatch):
     assert cb["score"] == pytest.approx(1.75 / 3)
     assert cb["passed"] == 1 and cb["n"] == 2
     assert cb["task_scores"] == pytest.approx({STD_PREDICT[0]: 1.0, STD_PREDICT[1]: 0.75, STD_PREDICT[2]: 0.0})
+
+
+@pytest.mark.live_ladder
+def test_a_pack_questions_margin_share_is_over_that_question_alone(monkeypatch):
+    """pack_unit_shares (the pack's margin) scores each question on its own rows through the same statistics: a right
+    hard Predict question is 1.0 of its unit, never 1/4 (the standard test's three tasks counted 0 beside it)."""
+    prof = _rc4(monkeypatch)
+    s = _pack(prof)
+    rows = _rows(dict(zip(s["cases"], (1.0, 1.0, 5 / 6))))
+    units = report.pack_unit_shares(prof, "m", None, rows, None, None)
+    assert sorted(units["work/c2_predict#1"]) == pytest.approx([5 / 6, 1.0, 1.0])
