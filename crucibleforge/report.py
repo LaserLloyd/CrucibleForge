@@ -2849,19 +2849,20 @@ def _set_bank_expected(cfg: dict | None, case_ids: list[str], category: str) -> 
     test's three predict tasks too, as missing tasks worth 0, and a fully right row got half the pack). Only in a
     category where the standard test counts an absent task as 0 (it lists the category's tasks); elsewhere no task
     is expected, as before. Anchor tasks are left out as in :func:`_bank_expected`. A set id the case table does
-    not know is a configuration fault (ConfigError, as ladder.set_cases raises for it), never silently dropped. An
-    empty case table is the logged load failure of :func:`_cases_by_id` (the board is kept, case tags unknown):
-    no task is expected then."""
+    not know is logged and not expected (ladder.set_cases refuses such a set when it is read; a report of stored
+    rows must not stop a board update over it). An empty case table is the logged load failure of
+    :func:`_cases_by_id` (the board is kept, case tags unknown): no task is expected then."""
     if _bank_expected(cfg, category) is None:
         return None
     cases = _cases_by_id()
     if not cases:
         return None
-    unknown = sorted(c for c in case_ids if c not in cases)
+    unknown = sorted(str(c) for c in case_ids if c not in cases)
     if unknown:
-        raise ConfigError(f"ladder set: unknown case id(s) {unknown}")
+        log.warning("ladder set: case id(s) not in the case table, not expected: %s", unknown)
     anchors = bank_anchors(cfg)
-    return {c for c in case_ids if cases[c].get("category") == category and c not in anchors} or None
+    return {c for c in case_ids
+            if c in cases and cases[c].get("category") == category and c not in anchors} or None
 
 
 def bank_stats(rows: list[dict], seed: int = 20261025, resamples: int = 2000,

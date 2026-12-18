@@ -158,17 +158,20 @@ def test_f2b_an_anchor_task_in_a_pack_is_left_out_as_in_the_standard_test(monkey
 
 
 @pytest.mark.live_ladder
-def test_f2c_a_pack_task_the_case_table_does_not_know_stops_the_report(monkeypatch):
-    """F2(c): fail closed, as ladder.set_cases does for a set naming an unknown case: ConfigError, never a silent drop.
+def test_f2c_a_pack_task_the_case_table_does_not_know_is_logged_and_not_expected(monkeypatch, caplog):
+    """F2(c): a set id the case table does not know is named in a warning and left out of the expected tasks; the
+    report of stored rows does not stop (ladder.set_cases refuses such a set when the set is read).
     An empty case table (its load failed and was logged; the board is kept) expects nothing."""
-    from crucibleforge.config import ConfigError
     prof = _rc4(monkeypatch)
     s = _pack(prof)
     rows = _rows(dict(zip(s["cases"], (1.0, 1.0, 1.0))))
     cby = {k: v for k, v in report._cases_by_id().items() if k != s["cases"][2]}
     monkeypatch.setattr(report, "_CASES_BY_ID", cby)
-    with pytest.raises(ConfigError, match=s["cases"][2]):
-        _pack_stats(prof, rows)
+    with caplog.at_level("WARNING", logger=report.log.name):
+        exp = report._set_bank_expected(None, s["cases"], "codebank")
+    assert exp == set(s["cases"][:2])
+    assert any(s["cases"][2] in r.getMessage() for r in caplog.records)
+    _pack_stats(prof, rows)  # does not raise
     monkeypatch.setattr(report, "_cases_by_id", lambda: {})
     assert report._set_bank_expected(None, s["cases"], "codebank") is None
 
