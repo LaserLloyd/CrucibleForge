@@ -95,3 +95,16 @@ def test_a_pack_questions_margin_share_is_over_that_question_alone(monkeypatch):
     rows = _rows(dict(zip(s["cases"], (1.0, 1.0, 5 / 6))))
     units = report.pack_unit_shares(prof, "m", None, rows, None, None)
     assert sorted(units["work/c2_predict#1"]) == pytest.approx([5 / 6, 1.0, 1.0])
+
+
+@pytest.mark.live_ladder
+def test_a_category_the_standard_test_does_not_list_keeps_no_expected_tasks(monkeypatch):
+    """Guard: the tool-use pack (work/c5_tools set-2, codeagent_long: no standard task list) is unchanged. A task with
+    no row (as in a bootstrap resample) is left out, never counted 0; before the narrowing it moved that pack's
+    bootstrap samples."""
+    prof = _rc4(monkeypatch)
+    s = next(x for x in report._ladder_sets(prof)["work/c5_tools"] if x["n"] == 2)
+    rows = _rows({s["cases"][0]: 1.0})
+    st = report.stats_from_tier_rows("m", None, prof, {1: [], 2: rows, 3: []}, None, None)
+    cal = st["ladder_stats"]["work/c5_tools#2"]["codeagent_long"]
+    assert cal["tasks"] == 1 and cal["tasks_missing"] == [] and cal["score"] == pytest.approx(1.0)

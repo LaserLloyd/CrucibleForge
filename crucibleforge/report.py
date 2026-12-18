@@ -2843,10 +2843,14 @@ def _bank_expected(cfg: dict | None, category: str) -> set[str] | None:
     return {c["id"] for c in cases if c.get("category") == category and c["id"] not in anchors} or None
 
 
-def _set_bank_expected(case_ids: list[str], category: str) -> set[str] | None:
+def _set_bank_expected(cfg: dict | None, case_ids: list[str], category: str) -> set[str] | None:
     """The code-bank case ids of a ladder set in one category (None: the set has none): a pack set is scored over
     its own tasks, never the standard test's (2026-12-18: the hard Predict pack's mean ran over the standard
-    test's three predict tasks too, as missing tasks worth 0, and a fully right row got half the pack)."""
+    test's three predict tasks too, as missing tasks worth 0, and a fully right row got half the pack). Only in a
+    category where the standard test counts an absent task as 0 (it lists the category's tasks); elsewhere no task
+    is expected, as before."""
+    if _bank_expected(cfg, category) is None:
+        return None
     cases = _cases_by_id()
     return {c for c in case_ids if isinstance(c, str) and (cases.get(c) or {}).get("category") == category} or None
 
@@ -4329,7 +4333,7 @@ def model_stats(label: str, cfg: dict | None = None, rows: list[dict] | None = N
         "math": pass_rate("math"), "longctx_obj": pass_rate("longctx"),
         **{c: bank_stats([r for r in by_cat.get(c, []) if r.get("case_id") not in anchors],
                          expected=(_bank_expected(cfg, c) if bank_expected is None
-                                   else _set_bank_expected(bank_expected, c))) for c in BANK_CATS},
+                                   else _set_bank_expected(cfg, bank_expected, c))) for c in BANK_CATS},
         "bank_anchor": bank_stats([r for c in BANK_CATS for r in by_cat.get(c, [])
                                    if r.get("case_id") in anchors]) if anchors else {},
         # pack scene rows (packs45 scores them) never enter the old-tree deep-RP mean
