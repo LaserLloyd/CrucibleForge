@@ -2843,6 +2843,14 @@ def _bank_expected(cfg: dict | None, category: str) -> set[str] | None:
     return {c["id"] for c in cases if c.get("category") == category and c["id"] not in anchors} or None
 
 
+def _set_bank_expected(case_ids: list[str], category: str) -> set[str] | None:
+    """The code-bank case ids of a ladder set in one category (None: the set has none): a pack set is scored over
+    its own tasks, never the standard test's (2026-12-18: the hard Predict pack's mean ran over the standard
+    test's three predict tasks too, as missing tasks worth 0, and a fully right row got half the pack)."""
+    cases = _cases_by_id()
+    return {c for c in case_ids if isinstance(c, str) and (cases.get(c) or {}).get("category") == category} or None
+
+
 def bank_stats(rows: list[dict], seed: int = 20261025, resamples: int = 2000,
                expected: set[str] | None = None) -> dict:
     """Code bank category: mean over tasks of the mean row score over the
@@ -3926,11 +3934,15 @@ def _tier_facts(cfg: dict | None) -> tuple[frozenset, bool]:
 
 
 def model_stats(label: str, cfg: dict | None = None, rows: list[dict] | None = None,
-                meta: dict | None = None, era: dict | None = None) -> dict:
+                meta: dict | None = None, era: dict | None = None,
+                bank_expected: list[str] | None = None) -> dict:
     """Aggregate one model. ``rows`` = the (board-filtered) rows to use;
     default: every transcript row of the label. ``meta`` overrides the meta
     file (the old-values view must not carry the in-progress run's meta);
-    ``era`` = :func:`board_view`'s description of which rows these are."""
+    ``era`` = :func:`board_view`'s description of which rows these are.
+    ``bank_expected`` = the case ids a ladder set is scored over: its code-bank
+    tasks are expected from that list instead of the standard test's
+    (default: the profile's, :func:`_bank_expected`)."""
     if rows is None:
         rows = load_transcripts(label)
     if meta is None:
@@ -4316,7 +4328,8 @@ def model_stats(label: str, cfg: dict | None = None, rows: list[dict] | None = N
         "instruct": pass_rate("instruct"), "reasoning": pass_rate("reasoning"),
         "math": pass_rate("math"), "longctx_obj": pass_rate("longctx"),
         **{c: bank_stats([r for r in by_cat.get(c, []) if r.get("case_id") not in anchors],
-                         expected=_bank_expected(cfg, c)) for c in BANK_CATS},
+                         expected=(_bank_expected(cfg, c) if bank_expected is None
+                                   else _set_bank_expected(bank_expected, c))) for c in BANK_CATS},
         "bank_anchor": bank_stats([r for c in BANK_CATS for r in by_cat.get(c, [])
                                    if r.get("case_id") in anchors]) if anchors else {},
         # pack scene rows (packs45 scores them) never enter the old-tree deep-RP mean
@@ -8111,7 +8124,8 @@ def stats_from_tier_rows(label: str, cfg: dict | None, prof: dict,
             if ro_ is not None:
                 set_ro[k] = ro_
         st["ladder_stats"] = {
-            k: {kk: vv for kk, vv in model_stats(label, cfg, rows=scored_rows[k], meta=meta, era=era).items()
+            k: {kk: vv for kk, vv in model_stats(label, cfg, rows=scored_rows[k], meta=meta, era=era,
+                                                 bank_expected=(specs.get(k) or {}).get("cases")).items()
                 if kk not in ("coverage", "meta")}
             for k in by_set}
         for k, ro_ in set_ro.items():
