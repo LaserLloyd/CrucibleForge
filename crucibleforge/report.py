@@ -2848,11 +2848,20 @@ def _set_bank_expected(cfg: dict | None, case_ids: list[str], category: str) -> 
     its own tasks, never the standard test's (2026-12-18: the hard Predict pack's mean ran over the standard
     test's three predict tasks too, as missing tasks worth 0, and a fully right row got half the pack). Only in a
     category where the standard test counts an absent task as 0 (it lists the category's tasks); elsewhere no task
-    is expected, as before."""
+    is expected, as before. Anchor tasks are left out as in :func:`_bank_expected`. A set id the case table does
+    not know is a configuration fault (ConfigError, as ladder.set_cases raises for it), never silently dropped. An
+    empty case table is the logged load failure of :func:`_cases_by_id` (the board is kept, case tags unknown):
+    no task is expected then."""
     if _bank_expected(cfg, category) is None:
         return None
     cases = _cases_by_id()
-    return {c for c in case_ids if isinstance(c, str) and (cases.get(c) or {}).get("category") == category} or None
+    if not cases:
+        return None
+    unknown = sorted(c for c in case_ids if c not in cases)
+    if unknown:
+        raise ConfigError(f"ladder set: unknown case id(s) {unknown}")
+    anchors = bank_anchors(cfg)
+    return {c for c in case_ids if cases[c].get("category") == category and c not in anchors} or None
 
 
 def bank_stats(rows: list[dict], seed: int = 20261025, resamples: int = 2000,
@@ -8129,7 +8138,7 @@ def stats_from_tier_rows(label: str, cfg: dict | None, prof: dict,
                 set_ro[k] = ro_
         st["ladder_stats"] = {
             k: {kk: vv for kk, vv in model_stats(label, cfg, rows=scored_rows[k], meta=meta, era=era,
-                                                 bank_expected=(specs.get(k) or {}).get("cases")).items()
+                                                 bank_expected=(specs.get(k) or {}).get("cases") or []).items()
                 if kk not in ("coverage", "meta")}
             for k in by_set}
         for k, ro_ in set_ro.items():
@@ -8144,8 +8153,12 @@ def stats_from_tier_rows(label: str, cfg: dict | None, prof: dict,
                 if rg is not None:
                     by_rung.setdefault(f"{k}@r{int(rg)}", []).append(r)
         for k, v in by_rung.items():
+            # a rung is scored over its own tasks too (the set's ids on that rung), never the standard test's
+            sk_, rg_ = k.rsplit("@r", 1)
+            own_ = [c for c in (specs.get(sk_) or {}).get("cases") or []
+                    if (cby.get(c) or {}).get("rung") is not None and int(cby[c]["rung"]) == int(rg_)]
             st["ladder_stats"][k] = {
-                kk: vv for kk, vv in model_stats(label, cfg, rows=v, meta=meta, era=era).items()
+                kk: vv for kk, vv in model_stats(label, cfg, rows=v, meta=meta, era=era, bank_expected=own_).items()
                 if kk not in ("coverage", "meta")}
         attempts = None
         for k, v in by_set.items():
