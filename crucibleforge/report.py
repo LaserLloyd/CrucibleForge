@@ -5342,7 +5342,7 @@ def pack_points_by_segment45(tree: dict | None, sec: str, total: float, ladder_c
                              chat_packs: dict | None) -> dict[str, float]:
     """Bonus (pack) points of one section per segment, summing to ``total`` (the section's ``pack_points``):
     the chat packs and the Fixes pack go to their own segment, an engine pack to its part's segment, and the
-    ladder packs' points (old S - old T1) are shared over the parts whose ladder points exceed their standard
+    ladder packs' points (the card's P - T1, unrounded) are shared over the parts whose ladder points exceed their standard
     points, in proportion to that excess. Report data only: no score reads it."""
     smap = segment_map45(tree)
     segs = [k.split(".", 1)[1] for k in smap["max"] if k.startswith(sec + ".")]
@@ -6197,10 +6197,16 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
                                 _unlock_of(prof))
         _fix = _ep.fixes_pack((_ladder_card.get("work") or {}).get("c3_fix"), tb.get("code"), acc_["segments"],
                               _unlock_of(prof)) if (_ladder_card.get("work") or {}).get("c3_fix") else None
+        from . import totals45 as _tot45
         for key, sec in (("work", "code"), ("chat", "chat")):
-            # ladder packs stay on top of the section (unchanged rule): the engine's pack points = its old S - its old T1
-            old_s, old_std = (hl.get("S") or {}).get(key), (hl.get("T1") or {}).get(key)
-            pk = max(0.0, float(old_s) - float(old_std)) if old_s is not None and old_std is not None else 0.0
+            # ladder packs stay on top of the section (unchanged rule): the ladder pack points = the card's unrounded
+            # value minus its standard (P - T1); S is rounded to one decimal for printing only
+            old_p, old_std = (hl.get("P") or {}).get(key), (hl.get("T1") or {}).get(key)
+            if old_p is None and (hl.get("S") or {}).get(key) is not None:
+                raise ValueError(f"{l}: headline P[{key!r}] is missing while S[{key!r}] is set; the ladder bonus is "
+                                 f"counted from the unrounded P, never from the rounded S")
+            _ladder_pk = _tot45.ladder_step_points(old_p, old_std)
+            pk = _ladder_pk
             pk += sum(v["delta"] for k, v in _eng["parts"].items() if k.startswith(key + "/"))
             if sec == "code" and _fix is not None:
                 tb["code"]["fixes_pack"] = _fix
@@ -6223,8 +6229,7 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
             tb[sec]["pack_points"] = round(pk, 4)
             # the site's per-part bonus column (2026-11-25): where the section's pack points come from, per segment,
             # summing to pack_points. Report data only: no score moves. packs45 lists the Chat packs alone; the
-            # ladder packs (old S - old T1) and the engine/Fixes packs are the rest of pack_points
-            _ladder_pk = max(0.0, float(old_s) - float(old_std)) if old_s is not None and old_std is not None else 0.0
+            # ladder packs (the card's P - T1, unrounded) and the engine/Fixes packs are the rest of pack_points
             _cp_ = tb[sec].get("packs45") if sec == "chat" else None
             tb[sec]["pack_sources"] = {
                 "ladder": round(_ladder_pk, 4),
@@ -6247,7 +6252,6 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
                 tb[sec].get("packs45") if sec == "chat" else None, _unlock_of(prof))
             # owner 2026-11-25 (R37/R38): the packs of the group, listed for the totals (totals45): each with its
             # part, unlock threshold, the model's own figure, state and points of its maximum
-            from . import totals45 as _tot45
             _skip = tuple(f"chat/{p_}" for p_ in ((_ladder_card.get("chat") or {}))
                           if str(p_).startswith("pk_")) if sec == "chat" and _cp_ is not None else ()
             _lp = _tot45.ladder_packs(key, _ladder_card,

@@ -769,7 +769,8 @@ SCORER_DATA = ("profiles/bench45.yaml", "calibration/MARKS-INDEX-45.md",
 def scorer_stamp() -> str:
     """sha256 (16 hex) over the report-time scorer files (:data:`SCORER_FILES`) and ``calibration/MARKS-INDEX-45.md``.
     ``report.json`` carries it per model as ``scorer_stamp``: two reports of the same stored rows that print
-    different numbers differ here, and a published number can be traced to the scorers that made it."""
+    different numbers through a listed module differ here, and a published number can be traced to the scorers that
+    made it. Scoring that still lives in ``report.py`` moves the engine commit, not this stamp."""
     here = Path(__file__).resolve().parent
     h = hashlib.sha256()
     for f in SCORER_FILES:

@@ -43,6 +43,15 @@ def _state(states: dict) -> str:
     return LOCKED
 
 
+def ladder_step_points(points: float | None, standard: float | None) -> float:
+    """The ladder packs' points of a section: the card's value minus its standard value, unrounded. Never taken
+    from a headline value rounded to one decimal (that put up to 0.05 per section into the totals). 0.0 when either
+    is missing; never negative."""
+    if points is None or standard is None:
+        return 0.0
+    return max(0.0, float(points) - float(standard))
+
+
 def ladder_packs(key: str, ladder_card: dict | None, eng_parts: dict | None, fix: dict | None,
                  unlock: float, skip_parts=()) -> list[dict]:
     """The ladder (engine) and Fixes packs of one group: one entry per part, its levels, the unlock threshold, the
