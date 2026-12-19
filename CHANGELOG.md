@@ -8,7 +8,16 @@ rename.
 
 ## Unreleased (after 4.5.1)
 
-No test question, calibration, weight or mark changed and no grader or scorer stamp moves.
+No test question, calibration, weight or mark changed and no grader stamp moves. The scorer stamp moves once, with
+the bonus fix below (it adds a function to `totals45.py`).
+
+- **Bonus counted unrounded.** The Code and Chat bonus is the pack points earned: the card's value minus its standard
+  value (`totals45.ladder_step_points`), not the section score rounded to 0.1 minus the standard. The rounded
+  figure put up to 0.05 per section into the totals and the rank, including a bonus on rows with no pack point, which
+  also switched on pack noise in their ranges. A row with no pack point now has a bonus of exactly 0 and its standard
+  range; a row whose true bonus was rounded away gains it (and the pack noise that goes with a bonus above 0.005).
+  Stored rows, grades and judge verdicts do not move; the report must be rebuilt (a board rescore). A headline with
+  S but no P now raises, naming the label and the key.
 
 - **Release gate.** The `pre-push` hook now refuses a push to `main` or of a `v*` tag unless the CI workflow has a
   successful run for that exact commit (`scripts/ci_status.py <sha>` shows the status; a cancelled job is not green;

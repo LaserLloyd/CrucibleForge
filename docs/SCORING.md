@@ -191,6 +191,11 @@ bars draw the bonus hashed on top of the solid standard part, so a pack never hi
 that opened but was not run (or lost its rows) counts 0 for now and is named as owed in the notes and in
 `all --plan`; the row is still ranked on what was measured.
 
+The bonus counted is the pack points earned, unrounded (each scored set's share times its points, plus the Fixes and
+Chat packs); one decimal is for printing only. Until 2026-12-19 the Code and Chat bonus was taken from the section
+score rounded to 0.1, which put up to 0.05 per section into the totals, including up to 0.05 of bonus on rows with no
+pack point (and with it a pack range they had not earned).
+
 - `locked` = the part has not reached 90%, so its packs did not run.
 - `pending` = unlocked but not run (or not judged) yet; it counts 0 for now.
 - A part with nothing harder left is `MAXED`, which means the next pack should be written.
@@ -372,14 +377,19 @@ range and each pack's range added in quadrature (a pack with no measured range i
   prints the state of each one ("met", "not met", "cannot be tested yet" with the reason) in the board's notes. A
   mark never holds, lowers or withholds a score. The opinion questions' flags are read by the judge; when the board
   says "opinion flags not validated; scored on code checks", those questions are scored on their code checks only.
-- **Scorer stamp.** `report.json` carries per model a `scorer_stamp`: a sha over the report-time scorers
-  (`nsfwplus45`, `classing45`, `actkeys45`, `segments45`, `rplong_mean`, `attempts45`, `fixrows45`, `chains`,
-  `packs45`, `headline` (holds the variance draws), and the modules that compute points, margins, separation or a
+- **Scorer stamp.** `report.json` carries per model a `scorer_stamp`: a sha over the report-time scorers, the
+  modules listed in `segments45.SCORER_FILES` (the part, segment and pack scorers `nsfwplus45`, `classing45`,
+  `actkeys45`, `segments45`, `rplong_mean`, `attempts45`, `fixrows45`, `chains`, `packs45`, `enginepacks45`,
+  `nsfwpack45`; `headline` (holds the variance draws); the modules that compute points, margins, separation or a
   mark result: `scoring45`, `tiers`, `scale`, `agree`, `lineage`, `assistant45`, `agree_marks`, `rplong_marks`,
-  `marksinput45`, `resolution45`), `profiles/bench45.yaml`, `calibration/MARKS-INDEX-45.md` and the `scripts/check_*marks*.py`
-  / `scripts/resolution45.py` mark scripts. `report.py` (rendering and rank calls) and `display45.py` (wording only,
-  kept apart on purpose) are not inputs. These files change published numbers without touching a stored row or a grader
-  stamp; two reports of the same rows that differ in this stamp were scored by different code.
+  `marksinput45`, `resolution45`; the judge rules `judge45`, `flags45`; the bonus, totals and their ranges
+  `totals45`; and the zero-count rules `cutzero`, `forfeit45`, `toolong`), `profiles/bench45.yaml`,
+  `calibration/MARKS-INDEX-45.md` and the `scripts/check_*marks*.py` / `scripts/resolution45.py` mark scripts.
+  `report.py` (rendering and rank calls) and `display45.py` (wording only, kept apart on purpose) are not inputs.
+  Some scoring still lives in `report.py` (the scorecard, the pack set statistics, the section assembly): a change
+  there moves the engine commit and the board table's scoring fingerprint, not this stamp, unless it goes through a
+  listed module. These files change published numbers without touching a stored row or a grader stamp; two reports
+  of the same rows that differ in this stamp were scored by different code.
 - **The run-settings column** prints, for each row: thinking on or off, the reasoning effort as sent (or
   "provider default"), the median reasoning tokens per answer, and the counts of replies cut or empty. "not
   recorded" marks a run from before these fields.
