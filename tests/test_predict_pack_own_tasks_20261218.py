@@ -19,7 +19,14 @@ def _rc4(monkeypatch):
     monkeypatch.setattr(profiles, "_ACTIVE", ["bench45"])
     monkeypatch.setattr(report, "_CASES_BY_ID", None)
     monkeypatch.setenv(profiles.COMPOSITION_ENV, "rc4-main")
-    return profiles.load_profile("bench45")
+    prof = profiles.load_profile("bench45")
+    # Every test here is about the standard test's code-bank task list. The report builds it by applying the
+    # profile and, where that fails, silently scores the tasks present only (report._bank_profile_load), so every
+    # number below would be another one. Apply it here: on a host that cannot, the test fails with the profile's
+    # own error (tests/conftest.py turns the known host reasons into skips; 2026-12-19: Windows and macOS).
+    report._profile_applied(None)
+    assert report._bank_expected(None, "codebank"), "the standard test lists no code-bank task on this host"
+    return prof
 
 
 def _rows(scores: dict[str, float]):
