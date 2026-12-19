@@ -191,8 +191,8 @@ bars draw the bonus hashed on top of the solid standard part, so a pack never hi
 that opened but was not run (or lost its rows) counts 0 for now and is named as owed in the notes and in
 `all --plan`; the row is still ranked on what was measured.
 
-The bonus counted is the pack points earned, unrounded (each scored set's share times its points, plus the Fixes and
-Chat packs); one decimal is for printing only. Until 2026-12-19 the Code and Chat bonus was taken from the section
+The bonus counted is the pack points earned, unrounded (each scored set's share times its points, plus the engine, Fixes
+and Chat packs); one decimal is for printing only. Before this change (December 2026) the Code and Chat bonus was taken from the section
 score rounded to 0.1, which put up to 0.05 per section into the totals, including up to 0.05 of bonus on rows with no
 pack point (and with it a pack range they had not earned).
 
