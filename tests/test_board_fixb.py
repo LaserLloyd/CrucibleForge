@@ -36,7 +36,9 @@ def _stats(pack_work=0.8, pack_chat=0.4, share=0.5):
     m["rplong45"] = {"scenes": {c: {"score": 0.6, "reason": None, "repeats": 2} for c in scenes}}
     from test_segments45_sum import FIXES, FIX_REPS           # step 2: the declared Fixes units and repeats
     m["fix45"] = {"cases": {c: {"scores": [0.5] * int(FIX_REPS.get(c, 1)), "reason": None} for c in FIXES}}
-    m["headline"].update({"S": {"work": 9.0 + pack_work, "chat": 9.0 + pack_chat}, "T1": {"work": 9.0, "chat": 9.0}})
+    # P is the card's unrounded value (summarize writes it for every area); the bonus counted is P - T1
+    m["headline"].update({"S": {"work": 9.0 + pack_work, "chat": 9.0 + pack_chat}, "T1": {"work": 9.0, "chat": 9.0},
+                          "P": {"work": 9.0 + pack_work, "chat": 9.0 + pack_chat}})
     return {"m1": m}
 
 
