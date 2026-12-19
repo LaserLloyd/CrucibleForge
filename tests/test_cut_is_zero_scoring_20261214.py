@@ -122,11 +122,13 @@ def test_the_generated_note_names_each_zeroed_part_from_the_counts():
     assert [(c["part"], c["kind"], c["n"], c["of"]) for c in cl] == [
         ("Reads code", "cut", 2, 9), ("Remembers the conversation", "cut", 1, 3),
         ("the NSFW+ test", "cut", 6, 85), ("the NSFW+ test", "unreadable", 2, 85)]
-    assert cutzero.note(cl) == (
-        "In Reads code, 2 of 9 answers were cut off; they count as 0. "
-        "In Remembers the conversation, 1 of 3 answers was cut off; it counts as 0. "
-        "In the NSFW+ test, 6 of 85 answers were cut off; they count as 0. "
-        "In the NSFW+ test, 2 of 85 answers were unreadable by the judge; they count as 0.")
+    # the cut sentences of Code, Chat and the NSFW+ test are stated once, as the row's runaway45 count; the
+    # unreadable sentence stays (and so does a bonus pack's cut sentence: the count leaves the packs out)
+    assert cutzero.note(cl) == "In the NSFW+ test, 2 of 85 answers were unreadable by the judge; they count as 0."
+    pack = {"nsfw_plus": {"packs45": {"shares": {"p": {"zeroed": {"cut": 3, "unreadable": 0, "of": 30}}}}}}
+    assert cutzero.note(cutzero.clauses({**MODEL, **{"nsfw_plus": {**MODEL["nsfw_plus"], **pack["nsfw_plus"]}}})) == (
+        "In the NSFW+ test, 2 of 85 answers were unreadable by the judge; they count as 0. "
+        "In the NSFW+ bonus packs, 3 of 30 answers were cut off; they count as 0.")
     assert cutzero.note(cutzero.clauses({})) is None
 
 

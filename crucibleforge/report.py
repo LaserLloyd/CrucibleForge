@@ -6327,6 +6327,9 @@ def _apply_segments45(labels: list[str], stats: dict, prof: dict | None, inputs:
             # from these and nothing else (never hand-written)
             stats[l]["zeroed45"] = _cz.clauses(stats[l])
             stats[l]["zeroed_note45"] = _cz.note(stats[l]["zeroed45"])
+            # owner 2026-12-19: the row's count of answers cut off and scored 0, from the scorers' own records
+            stats[l]["runaway45"] = _s45.runaway45(
+                stats[l], newest_run=any(int(v or 0) >= 2 for v in ((rtr45 or {}).get("n") or {}).get(l, {}).values()))
 
 
 def _apply_totals45(label: str, s: dict, prof: dict | None, rtr: dict | None) -> None:

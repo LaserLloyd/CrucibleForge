@@ -598,6 +598,15 @@ def _add_question_noise(v: dict, card: dict, prof: dict | None, qsd: dict[str, f
             v["overall"] += d * f
 
 
+def part_units(card: dict) -> dict:
+    """{part key: {zeroed, of}} for every part whose scorer kept a cut record under the cut-is-zero rule (the record
+    carries ``zeroed``), clean parts included: the denominator the board's runaway count needs (segments45). Empty for
+    a card scored under the older rules."""
+    return {f"{cat}/{pk}": {"zeroed": int(det["cut"].get("zeroed") or 0), "of": int(det["cut"].get("of") or 0)}
+            for cat, parts in (card.get("ladder") or {}).items()
+            for pk, det in parts.items() if "zeroed" in (det.get("cut") or {})}
+
+
 def summarize(card: dict, boot: dict | None, prof: dict | None,
               level: float = LEVEL) -> dict:
     """The headline block stored in stats[label]["headline"]: raw ``P``,
@@ -676,6 +685,9 @@ def summarize(card: dict, boot: dict | None, prof: dict | None,
         out["did_not_finish"] = dnf
     if cuts:                     # absent when nothing was cut or empty (a 4.1 board's data stays byte-identical)
         out["cut"] = cuts
+    units = part_units(card)
+    if units:                    # 4.5 only: every part's {zeroed, of}, clean parts too (segments45.runaway45)
+        out["units45"] = units
     if boot and prof and card.get("units") == "points":
         for cat, parts in (card.get("ladder") or {}).items():
             for pk, det in parts.items():

@@ -19,6 +19,11 @@ the bonus fix below (it adds a function to `totals45.py`).
   Stored rows, grades and judge verdicts do not move; the report must be rebuilt (a board rescore). A headline with
   S but no P now raises, naming the label and the key.
 
+- **Runaway count.** `report.json` gains `runaway45` per model: the answers cut off at their token limit and scored 0,
+  summed from each Code and Chat segment's new `cut_total` (`{zeroed, of}` over all its parts, from the scorers' own
+  records) and the adult page's cut count. No score moves. The row note no longer repeats those cut-off sentences
+  (prompts too long, unreadable verdicts and bonus-pack cuts stay). The scorer stamp moves with the bonus fix above.
+
 - **Release gate.** The `pre-push` hook now refuses a push to `main` or of a `v*` tag unless the CI workflow has a
   successful run for that exact commit (`scripts/ci_status.py <sha>` shows the status; a cancelled job is not green;
   `CF_RELEASE_WITHOUT_CI=<reason>` is the knowing override). Pushes to `dev` and `rc*` are not gated.

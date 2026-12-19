@@ -270,6 +270,7 @@ def _segment(model: dict, key: str, seg: dict, hl_m: dict) -> dict:
     ck = {k for k in (_full_key(u["part"], model) for u in units if u.get("part")) if k}
     cut = code_chat_cut(model.get("headline") or {}, ck)
     cut = _with_zeroed(cut, _scorer_zeroed(model, seg))
+    total = _cut_total(model, seg, ck)
     return {
         "label": seg.get("label", key), "max": mx,
         "points": round(points, 4) if got else None,
@@ -279,6 +280,7 @@ def _segment(model: dict, key: str, seg: dict, hl_m: dict) -> dict:
         "complete": not pend,
         "margin": round(math.sqrt(sum(x * x for x in m2)), 2) if got and m2 else None,
         "cut": cut,
+        "cut_total": total,
         "units": [{"id": u["id"], "weight": round(u["weight"], 4),
                    "share": None if u["share"] is None else round(u["share"], 4)} for u in units],
     }
@@ -614,6 +616,68 @@ def _scorer_zeroed(model: dict, seg: dict) -> tuple[int, int]:
                 n += int(a.get("cut") or 0)
                 of += int(a.get("n_runs") or a.get("expected_runs") or 0)
     return n, of
+
+
+def _scorer_totals(model: dict, seg: dict) -> tuple[int, int]:
+    """(zeroed, units) of a segment's report-time scorers like :func:`_scorer_zeroed`, but the units are counted
+    whether or not anything was zeroed (a clean scene, fix task or Everyday basics run is still an answer)."""
+    n = of = 0
+    if seg.get("cases"):
+        for c in seg["cases"]:
+            cs = ((model.get("fix45") or {}).get("cases") or {}).get(c) or {}
+            n += int(cs.get("cut_zero") or 0)
+            of += len(cs.get("scores") or [])
+        return n, of
+    scenes = (model.get("rplong45") or {}).get("scenes") or {}
+    for part, spec in (seg.get("parts") or {}).items():
+        if isinstance(spec, dict):
+            for c in spec:
+                sc = scenes.get(c) or {}
+                n += int(sc.get("zeroed") or 0)
+                of += int(sc.get("repeats") or 0)
+        elif part == "assistant":
+            a = model.get("assistant45") or {}
+            n += int(a.get("cut") or 0) if a.get("zeroed") else 0
+            of += int(a.get("n_runs") or (a.get("expected_runs") if a.get("zeroed") else 0) or 0)
+    return n, of
+
+
+def _cut_total(model: dict, seg: dict, keys) -> dict:
+    """The segment's always-present ``{zeroed, of}`` over ALL its parts, from the scorers' own records (never from
+    rows): the headline's per-part units, the scenes, fix tasks and Everyday basics. Prompts too long for the model
+    (``too_long45``) have no answer, so they are taken out of ``of``."""
+    units = (model.get("headline") or {}).get("units45") or {}
+    n = of = 0
+    for k in keys:
+        u = units.get(k) or {}
+        n += int(u.get("zeroed") or 0)
+        of += int(u.get("of") or 0)
+    sn, so = _scorer_totals(model, seg)
+    label = seg.get("label")
+    skip = sum(int(c.get("n") or 0) for c in model.get("too_long45") or []
+               if c.get("kind") == "too_long" and c.get("part") == label)
+    return {"zeroed": n + sn, "of": max(0, of + so - skip)}
+
+
+def runaway45(model: dict, newest_run: bool = False) -> dict:
+    """The row's count of answers cut off at their token limit and scored 0 (public field ``runaway45``; the board
+    states the wording): ``{code: {n, of}, chat: {n, of}, nsfw: {n, of}, n, of, rate}``. Code and Chat are the sums of
+    the segments' ``cut_total``; ``nsfw`` is the adult page's own cut count over its asks (the numbers
+    ``cutzero.clauses`` states); ``n``, ``of`` and ``rate`` (n / of to 4 places, None when ``of`` is 0) are Code +
+    Chat. A replicated row carries the newest run's counts and ``newest_run: true``. It changes no score."""
+    tb = model.get("segments45") or {}
+    out: dict = {}
+    for sec in SECTIONS:
+        segs = ((tb.get(sec) or {}).get("segments") or {}).values()
+        out[sec] = {"n": sum(int((g.get("cut_total") or {}).get("zeroed") or 0) for g in segs),
+                    "of": sum(int((g.get("cut_total") or {}).get("of") or 0) for g in segs)}
+    counts = [v for v in ((model.get("nsfw_plus") or {}).get("counts") or {}).values() if isinstance(v, dict)]
+    out["nsfw"] = {"n": sum(int(v.get("cut") or 0) for v in counts), "of": sum(int(v.get("asks") or 0) for v in counts)}
+    n, of = out["code"]["n"] + out["chat"]["n"], out["code"]["of"] + out["chat"]["of"]
+    out.update(n=n, of=of, rate=round(n / of, 4) if of else None)
+    if newest_run:
+        out["newest_run"] = True
+    return out
 
 
 def _with_zeroed(cut: dict | None, extra: tuple[int, int]) -> dict | None:

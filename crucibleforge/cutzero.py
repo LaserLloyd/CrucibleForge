@@ -74,8 +74,12 @@ def clause_text(c: dict) -> str:
 
 
 def note(cl: list[dict]) -> str | None:
-    """The row note: one sentence per clause, in order, joined; None when nothing was zeroed."""
-    return " ".join(clause_text(c) for c in cl) or None
+    """The row note: one sentence per clause, in order, joined; None when nothing was zeroed. The cut-off answers of
+    Code, Chat and the NSFW+ test are not in it: ``report.json`` states them once, as the row's ``runaway45`` count
+    (segments45.runaway45), and a second count of the same answers would disagree in its units. Prompts too long, the
+    judge's unreadable verdicts and the NSFW+ bonus packs' cut answers (which that count leaves out) stay."""
+    return " ".join(clause_text(c) for c in cl
+                    if not (c["kind"] == "cut" and c["part"] != NSFW_PACK_PART)) or None
 
 
 def unit_key(r: dict) -> str:
