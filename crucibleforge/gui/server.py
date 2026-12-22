@@ -197,8 +197,12 @@ class App:
             return self.cfg
 
     def save(self):
-        with self.lock:
-            save_config(self.cfg, self.cfg["_path"])
+        try:
+            with self.lock:
+                save_config(self.cfg, self.cfg["_path"])    # validates first: a refused change is not written
+        except ConfigError:
+            self.reload()                                   # ... and does not stay in memory either
+            raise
         return self.reload()
 
     def provider_alive(self, name: str, refresh: bool = False) -> bool:
@@ -225,7 +229,9 @@ class App:
                 prov = get_provider(cfg, name)
                 key_env = p.get("api_key_env")
                 provs.append({"name": name, "type": prov.type, "base_url": prov.base_url,
-                              "concurrency": prov.concurrency, "api_key_env": key_env,
+                              "concurrency": prov.concurrency,
+                              "concurrency_set": p.get("concurrency"),      # None = not in models.yaml
+                              "api_key_env": key_env,
                               "key_set": bool(prov.api_key) if key_env else None,
                               "alive": self._alive.get(name, (0, None))[1]})
             except Exception as e:  # noqa: BLE001
@@ -634,8 +640,14 @@ class Handler(BaseHTTPRequestHandler):
             name = str(data["name"]).strip()
             if not name or any(m["name"] == name for m in cfg["models"]):
                 raise ValueError("model name missing or already exists")
+            why = cfgmod.label_problem(name) or ("holds a comma, which separates names in --models"
+                                                 if "," in name else None)
+            if why:
+                raise ValueError(f"model name {name!r} {why}")
             if data["provider"] not in cfg["providers"]:
                 raise ValueError("unknown provider")
+            if not str(data.get("model_id") or "").strip():
+                raise ValueError("model id missing: the id the provider serves the model under")
             entry = {"name": name, "provider": data["provider"],
                      "model_id": str(data["model_id"]).strip(),
                      "context_length": int(data.get("context_length") or 32768)}
@@ -685,27 +697,39 @@ class Handler(BaseHTTPRequestHandler):
             name = str(data["name"]).strip()
             if not name:
                 raise ValueError("provider name required")
-            p = {"type": data.get("type") or "openai",
-                 "base_url": str(data["base_url"]).strip().rstrip("/")}
+            if data.get("delete"):
+                used = [m["name"] for m in cfg["models"] if m["provider"] == name]
+                used += [f"judge candidate {c.get('model_id')}" for c in cfg["judge"].get("candidates") or []
+                         if c.get("provider") == name]
+                if used:
+                    raise ValueError(f"provider {name} is still used by {', '.join(used)}: remove those first")
+                cfg["providers"].pop(name, None)
+                app.save()
+                return self._json({"ok": True})
+            url = str(data["base_url"]).strip().rstrip("/")
+            if urlparse(url).scheme not in ("http", "https") or not urlparse(url).hostname:
+                raise ValueError(f"base URL {url!r} must look like http://host:port/v1 or https://host/v1")
+            # an edit changes the fields of the form and keeps every other setting of the entry (lease, headers,
+            # extra_body ...); it used to replace the entry, which dropped a rig's lease settings without a word
+            p = {**(cfg["providers"].get(name) or {}), "type": data.get("type") or "openai", "base_url": url}
             if data.get("api_key_env"):
                 p["api_key_env"] = str(data["api_key_env"]).strip()
+                p.pop("api_key", None)
             elif data.get("api_key"):
+                p.pop("api_key_env", None)
                 key = str(data["api_key"])
                 if p["type"] == "openai" and len(key) > 12:
                     raise ValueError("remote API keys must be given as an environment "
                                      "variable name (api_key_env), not a literal key")
                 p["api_key"] = key
+            elif "api_key_env" in data:
+                p.pop("api_key_env", None)          # the field was emptied; a literal key is never shown, so it stays
             if data.get("concurrency"):
                 p["concurrency"] = int(data["concurrency"])
             if data.get("headers"):
                 h = data["headers"]
                 p["headers"] = json.loads(h) if isinstance(h, str) else dict(h)
-            if data.get("delete"):
-                if any(m["provider"] == name for m in cfg["models"]):
-                    raise ValueError("provider still used by models")
-                cfg["providers"].pop(name, None)
-            else:
-                cfg["providers"][name] = p
+            cfg["providers"][name] = p
             app.save()
             return self._json({"ok": True})
 

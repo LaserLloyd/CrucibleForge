@@ -74,7 +74,7 @@
         <button id="reportonly">Re-render report</button>
         <button id="pairwisebtn">Pairwise Elo</button>
       </div>
-      <p class="muted" id="runhint"></p>
+      <p class="muted" id="runhint">Profile <code>bench45</code> is the current 4.5 test, <code>bench</code> the archived 4.1 test. This page runs the standard questions and the judge. A full 4.5 score also needs the role-play placements and the bonus packs, and a price plan before you pay: use <code>crucibleforge all</code> for that.</p>
     </div>
   </div>
   <div class="card">
@@ -119,9 +119,9 @@
           <label>type <select name="type"><option value="openai">openai (any OpenAI-compatible API)</option><option value="lmstudio">lmstudio (managed via lms CLI)</option><option value="studioforge">studioforge (llama.cpp multi-model)</option></select></label>
           <label>base URL <input name="base_url" required placeholder="https://api.deepseek.com/v1"></label>
           <label>API key env var <input name="api_key_env" placeholder="DEEPSEEK_API_KEY"></label>
-          <label>literal key (local servers only) <input name="api_key" placeholder="lm-studio"></label>
-          <label>concurrency <input name="concurrency" type="number" min="1" max="32" value="1"></label>
-          <label>extra headers (JSON) <input name="headers" placeholder='{"HTTP-Referer": "..."}'></label>
+          <label>literal key (local servers only) <input name="api_key" type="password" autocomplete="off" placeholder="lm-studio; when editing, empty keeps the current one"></label>
+          <label>concurrency <input name="concurrency" type="number" min="1" max="32" placeholder="automatic; when editing, empty keeps the current setting"></label>
+          <label>extra headers (JSON) <input name="headers" placeholder='{"HTTP-Referer": "..."}; when editing, empty keeps the current ones'></label>
           <div class="row"><button class="primary">Save provider</button><button type="button" id="provtest">Test connection</button></div>
           <div id="provtestout" class="muted"></div>
         </form>

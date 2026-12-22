@@ -165,12 +165,17 @@
       $("#startrun").disabled = true;
     } else {
       $("#startrun").disabled = false; stop.hidden = true;
+      // a run whose model failed or was stopped ends without a job error: say which model and why, not "finished"
+      const bad = Object.entries((job.result && job.result.run) || {}).filter(([, s]) => s && s.failed)
+        .map(([label, s]) => `${label}: ${s.error || "failed"}`);
+      if (job.result && job.result.stopped) bad.push(`stopped ${job.result.stopped}`);
+      if (!job.error && bad.length) job.error = bad.join("; ").slice(0, 300);
       if (job.error) { dot.className = "dot error"; txt.textContent = `${job.kind}: ${job.error}`; }
       else if (job.kind) { dot.className = "dot done"; txt.textContent = `${job.kind} finished`; }
       else { dot.className = "dot idle"; txt.textContent = "idle"; }
     }
     if (lastJobRunning && !job.running) {
-      toast(job.error ? `${job.kind} failed: ${job.error}` : `${job.kind} finished`, !!job.error);
+      toast(job.error ? `${job.kind} did not complete: ${job.error}` : `${job.kind} finished`, !!job.error);
       refresh(); if ($("#tab-results").classList.contains("active")) loadReport();
     }
     lastJobRunning = !!job.running;
@@ -244,7 +249,7 @@
     })));
     $$("[data-pedit]", pe).forEach(b => b.addEventListener("click", () => {
       const p = STATE.providers.find(x => x.name === b.dataset.pedit); const f = $("#provform");
-      f.name.value = p.name; f.type.value = p.type; f.base_url.value = p.base_url; f.api_key_env.value = p.api_key_env || ""; f.concurrency.value = p.concurrency || 1;
+      f.name.value = p.name; f.type.value = p.type; f.base_url.value = p.base_url; f.api_key_env.value = p.api_key_env || ""; f.concurrency.value = p.concurrency_set || ""; f.api_key.value = ""; f.headers.value = "";
       f.closest("details").open = true; f.name.focus();
     }));
     $$("[data-pdel]", pe).forEach(b => b.addEventListener("click", guarded(async () => {
