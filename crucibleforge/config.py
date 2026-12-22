@@ -38,7 +38,9 @@ import json
 import logging
 import threading
 import os
+import shutil
 import stat
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -260,6 +262,20 @@ def upgrade_legacy(cfg: dict) -> dict:
 
 # ------------------------------------------------------------------ load
 
+def label_problem(name) -> str | None:
+    """Why ``name`` cannot be a model's name (None = fine). The name is part of its results files' names: a slash
+    fails when the first reply is stored, after it was paid for, and on Windows ``a:b`` hides the rows in a stream
+    that no report ever finds."""
+    if not isinstance(name, str):
+        return "is not text: put it in quotes"
+    if name != name.strip() or any(ord(c) < 32 for c in name):
+        return "begins or ends with a space, or holds a control character"
+    bad = [c for c in ('/\\:*?"<>|' if os.name == "nt" else "/\\") if c in name]
+    if bad:
+        return f"holds {' '.join(bad)}, which a results file name cannot; rename the entry"
+    return None
+
+
 def validate_config(cfg: dict) -> None:
     for key in ("providers", "models", "judge", "defaults"):
         if key not in cfg:
@@ -288,6 +304,16 @@ def validate_config(cfg: dict) -> None:
                     f"provider {pname}: put remote API keys in an environment "
                     f"variable and reference it with api_key_env, not api_key "
                     f"(set allow_literal_key: true to override for a local server)")
+    if not isinstance(cfg["models"], list) or not all(isinstance(m, dict) for m in cfg["models"]):
+        raise ConfigError("models: must be a list of entries (`models: []` when there are none)")
+    for m in cfg["models"]:
+        if not m.get("name"):
+            raise ConfigError(f"model entry missing 'name': {m}")
+        if isinstance(m["name"], (int, float)) and not isinstance(m["name"], bool):
+            m["name"] = str(m["name"])          # `name: 4.5` without quotes
+        why = label_problem(m["name"])
+        if why:
+            raise ConfigError(f"model name {m['name']!r} {why}")
     names = [m["name"] for m in cfg["models"]]
     if len(names) != len(set(names)):
         raise ConfigError("duplicate model names in models.yaml")
@@ -338,19 +364,41 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
 def save_config(cfg: dict, path: str | os.PathLike) -> None:
     """Write the registry back out (v3 shape). Internal keys are dropped."""
     out = {k: v for k, v in cfg.items() if not k.startswith("_")}
-    tmp = Path(path).with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump(out, sort_keys=False, allow_unicode=True),
-                   encoding="utf-8")
-    # A literal api_key must never land in a world-readable file; otherwise
-    # keep whatever mode the existing file has (never loosen a 0600).
+    validate_config(copy.deepcopy(out))     # a registry that cannot be loaded again is never written
+    path = Path(path)
+    # its own temporary name per save (two saves at once shared one and lost it), created 0600 by mkstemp
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    tmp = Path(name)
     try:
-        if _has_literal_api_key(out):
-            os.chmod(tmp, 0o600)
-        elif Path(path).exists():
-            os.chmod(tmp, stat.S_IMODE(Path(path).stat().st_mode))
-    except OSError:
-        pass  # platforms where chmod is a no-op or unsupported (Windows)
-    tmp.replace(path)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(yaml.safe_dump(out, sort_keys=False, allow_unicode=True))
+            f.flush()
+            os.fsync(f.fileno())
+        # A literal api_key must never land in a world-readable file (it stays 0600); otherwise
+        # keep whatever mode the existing file has (never loosen a 0600).
+        try:
+            if not _has_literal_api_key(out) and path.exists():
+                os.chmod(tmp, stat.S_IMODE(path.stat().st_mode))
+        except OSError:
+            pass  # platforms where chmod is a no-op or unsupported (Windows)
+        _keep_commented_original(path)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _keep_commented_original(path: Path) -> None:
+    """A save writes plain YAML, so a hand-written registry loses its comments: the first save of a commented file
+    leaves the original as ``<name>.bak`` (never overwritten)."""
+    bak = path.with_name(path.name + ".bak")
+    try:
+        if bak.exists() or not any(ln.lstrip().startswith("#") for ln in
+                                   path.read_text(encoding="utf-8", errors="replace").splitlines()):
+            return
+        shutil.copy2(path, bak)
+        log.warning("%s: saving drops its comments; the original is kept as %s", path, bak.name)
+    except FileNotFoundError:
+        return
 
 
 def _has_literal_api_key(node) -> bool:

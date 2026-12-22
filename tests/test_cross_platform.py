@@ -170,6 +170,7 @@ def test_save_config_with_literal_api_key_is_mode_0600(tmp_path):
     import stat
     cfg = _minimal_cfg(["m"])
     cfg["providers"]["p"]["api_key"] = "not-a-real-key"
+    cfg["providers"]["p"]["allow_literal_key"] = True       # without it the file could not be loaded again
     dst = tmp_path / "models.yaml"
     config.save_config(cfg, dst)
     assert stat.S_IMODE(dst.stat().st_mode) == 0o600
