@@ -393,8 +393,14 @@ variable already in the environment wins.
 Loopback needs no token unless one is configured (`--token`, `CRUCIBLEFORGE_GUI_TOKEN` or a stored `gui_token`). Binding another host (e.g. to reach it over a
 VPN) **requires** a token: one is generated and printed if you don't
 pass one; open the printed URL once and a cookie carries it. State-changing
-calls are same-origin only. The GUI runs the same code paths as the CLI (a
-run is a background thread; **Stop** finishes the in-flight case).
+calls are same-origin only. Without a token only `127.0.0.1` and `localhost` are answered: behind a proxy or
+another host name, set a token (`crucibleforge gui token rotate`, then restart the GUI).
+
+A run or judge job started in the GUI is a background thread that holds the results folder's write lock, like the
+CLI's writing commands; **Stop** finishes the in-flight case. The GUI runs the standard questions, the judge and
+the report. It does not place role-play sessions on their ladders, run the bonus packs, price a plan or set a spend
+cap: use `crucibleforge all` for a full 4.5 score. The first save of a hand-written `models.yaml` keeps the original
+as `models.yaml.bak`, because a save drops comments.
 
 `crucibleforge gui token show|rotate` manage a stored token (`<data dir>/gui_token`); a `RESET_LOGIN` file recovers a lost one 
 see [Accounts and lockout recovery](RUNNING.md#accounts-and-lockout-recovery).

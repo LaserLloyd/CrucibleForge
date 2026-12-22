@@ -11,6 +11,13 @@ rename.
 No test question, calibration, weight or mark changed and no grader stamp moves. The scorer stamp moves once, with
 the bonus fix below (it adds a function to `totals45.py`).
 
+- **Hardening (review 2026-12-22).** Stored replies holding U+2028, U+2029 or U+0085 are read back instead of being
+  dropped and generated again (rows hidden until now can reappear in existing folders). One reply the harness cannot
+  process is an errored row, not the end of the batch. The ladder judge's reload is sent under the name that holds the
+  lease, so StudioForge no longer refuses it; a lease that ended on the rig is taken again before the next load. The
+  GUI refuses foreign host names without a token, takes the results write lock, and keeps a provider's other settings
+  on an edit. `report --public` removes addresses from every file. `run --fresh` archives only after the checks pass.
+
 - **Bonus counted unrounded.** The Code and Chat bonus is the pack points earned: the card's value minus its standard
   value (`totals45.ladder_step_points`), not the section score rounded to 0.1 minus the standard. The rounded
   figure put up to 0.05 per section into the totals and the rank, including a bonus on rows with no pack point, which
