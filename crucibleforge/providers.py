@@ -1177,6 +1177,15 @@ class Provider:
 
     def _chat(self, model_id: str, messages: list[dict], *,
               client_name: str | None = None, **kw):
+        """:meth:`_request`, with its reply (or that there was none) noted for this thread (api.last_reply)."""
+        from .api import note_reply
+        note_reply(None)
+        result = self._request(model_id, messages, client_name=client_name, **kw)
+        note_reply(result)
+        return result
+
+    def _request(self, model_id: str, messages: list[dict], *,
+                 client_name: str | None = None, **kw):
         """One streamed completion with retries (see api.stream_chat_retried).
 
         ``client_name`` overrides the identity a StudioForge caller declares

@@ -761,18 +761,50 @@ def _stall_watchdog(resp, started: dict, stall_s: float) -> None:
     threading.Thread(target=watch, name="stall-watchdog", daemon=True).start()
 
 
+_LAST = threading.local()
+
+
+def note_reply(reply) -> None:
+    """Set this thread's last reply. Provider.chat calls it with None before every request and with the reply after
+    it, so a request that fails never leaves the reply of an earlier one (another turn, another case) behind."""
+    _LAST.reply = reply
+
+
+def last_reply():
+    """The reply to this thread's latest request (a job's requests run in one thread), or None when that request
+    brought none."""
+    return getattr(_LAST, "reply", None)
+
+
+def clean_text(s: str) -> str:
+    """``s`` without lone surrogates (half an emoji, which a stream can cut or a model can escape): the two halves of
+    a split pair are joined, a half with no partner becomes U+FFFD. Such a string cannot be written as UTF-8, so one
+    in a reply used to end the run when the row was stored. Any other text is returned unchanged."""
+    try:
+        s.encode("utf-8")
+        return s
+    except UnicodeEncodeError:
+        return s.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def _merge_tool_call_deltas(raw_deltas: list[dict]) -> list[dict]:
     calls: dict[int, dict] = {}
     for d in raw_deltas:
-        idx = d.get("index", 0)
+        if not isinstance(d, dict):
+            continue
+        idx = d.get("index")
+        idx = idx if isinstance(idx, int) else 0        # missing or null: one call, as before
         slot = calls.setdefault(idx, {"id": None, "name": "", "arguments": ""})
         if d.get("id"):
             slot["id"] = d["id"]
         fn = d.get("function") or {}
         if fn.get("name"):
-            slot["name"] += fn["name"]
+            slot["name"] += clean_text(str(fn["name"]))
         if fn.get("arguments"):
-            slot["arguments"] += fn["arguments"]
+            a = fn["arguments"]         # some servers send the parsed object instead of its JSON text
+            slot["arguments"] += a if isinstance(a, str) else json.dumps(a)
+    for slot in calls.values():
+        slot["arguments"] = clean_text(slot["arguments"])
     return [calls[k] for k in sorted(calls)]
 
 
@@ -1021,9 +1053,9 @@ def stream_chat(base_url: str, api_key: str, model: str, messages: list[dict], *
     # Strip thinking tags at the boundary — every grader, the judge and the
     # transcript consume response_text, so a leaked (think)/<think> block can
     # never corrupt tool-call JSON, instruct checks or code extraction.
-    visible, inline_thinking = split_thinking("".join(text_parts))
+    visible, inline_thinking = split_thinking(clean_text("".join(text_parts)))
     r.response_text = visible.strip()
-    r.reasoning_text = "".join(reasoning_parts)
+    r.reasoning_text = clean_text("".join(reasoning_parts))
     if inline_thinking.strip() and not r.reasoning_text.strip():
         # reasoning sent inline in content (MiniMax-M3): it IS the reasoning
         # channel for overflow detection, recovery and the transcript

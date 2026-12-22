@@ -38,7 +38,8 @@ from . import degenerate, earlystop, lms, rpdeep, session_checks, stopflag, stud
 from dataclasses import replace as _dc_replace
 
 from .api import (Aborted, ChatResult, GenerationRejected, ModelOutputInvalid, ProtocolRejected, RequestRejected,
-                  RowTimeout, TransportError, WindowClosed, WrongModelError, in_reasoning_flag,
+                  RowTimeout, TransportError, WindowClosed, WrongModelError, in_reasoning_flag, last_reply,
+                  note_reply,
                   reasoning_answer)
 from .config import CSV_COLUMNS, results_dir, append_transcript, load_transcripts, repeats_for, transcript_path
 from .graders import (_extract_tool_calls_from_text, grade, grade_tool_call, prose_metrics)
@@ -72,6 +73,9 @@ SANITY_CHECK_AFTER = 3
 # A run aborts (ModelRunError) after this many transport failures IN A ROW —
 # the server is gone, not one case. A single failure is recorded as an error
 # row for that case and the run continues (one bad case never kills a model).
+#: what a grader or parser raises on a reply it did not foresee (refusals and stops are RuntimeErrors, never these);
+#: PermissionError: a graded program's surviving child still holds its scratch folder (Windows)
+_ODD_REPLY = (ValueError, TypeError, LookupError, AttributeError, RecursionError, PermissionError)
 MAX_CONSECUTIVE_TRANSPORT_ERRORS = 3
 
 # Reasoning-overflow recovery. A thinking model that reaches max_tokens while
@@ -1378,6 +1382,24 @@ def run_models(cfg: dict, model_entries: list[dict], cases: list[dict],
                     _write_meta(label, entry, provider_for(cfg, entry), failed=True,
                                 error=str(e)[:2000], profile=cfg.get("_profile"),
                                 revision=_revision(cfg), extra=es_extra)
+            except OSError as e:
+                # the operating system refused something, nearly always the results folder (disk full, read-only, no
+                # permission): no later model can store a reply either, so nothing more is sent
+                log.error("%s: the operating system refused a file or process operation (%s: %s) — stopping. Finished "
+                          "replies are kept. If it is the results folder (%s), free space or fix its permissions, "
+                          "then run the same command again", label, type(e).__name__, e, results_dir())
+                summary[label] = {"failed": True, "error": f"stopped by {type(e).__name__}: {e}"[:2000]}
+                try:
+                    if jobs_by_label and label in jobs_by_label:    # a jobs round: the finished run's own record stays
+                        _write_recover_record(label, failed=True, error=summary[label]["error"][:500],
+                                              key=record_key or ("escalated" if rung else "recovered"), rung=rung)
+                    else:
+                        _write_meta(label, entry, provider_for(cfg, entry), failed=True,
+                                    error=summary[label]["error"], profile=cfg.get("_profile"),
+                                    revision=_revision(cfg))
+                except OSError:
+                    pass
+                break
             finally:
                 with _ACTIVE_LOCK:
                     ACTIVE.pop(label, None)
@@ -2409,6 +2431,34 @@ def _run_one_model_body(cfg, entry, cases, csvw: _Csv, smoke,
                                f"ctx_short: the context window ({ctx.ctx_len}) cut the "
                                f"output; not scored", kind="ctx_short")]
 
+        def _odd_reply(e: Exception) -> None:
+            """The harness itself failed on this reply (a grader or parser met something it does not handle: a
+            5,000-digit number, a thousand nested brackets). It is this job's errored row, excluded from the score
+            and re-run later; before, it ended the whole batch with a traceback. Several in a row are a broken
+            harness, not an odd reply, and stop the model like transport failures do."""
+            with ctx.lock:
+                state["consecutive_errors"] += 1
+                state["case_errors"] += 1
+                n = state["consecutive_errors"]
+            why = f"{type(e).__name__}: {str(e)[:300]}"
+            log.error("[%s] %s r%d: CrucibleForge could not process this reply (%s) — recorded as errored, not "
+                      "scored; the run goes on", label, case["id"], repeat, why, exc_info=e)
+            row = _error_row(base_row, case, f"harness error on this reply: {why}", kind="transport")
+            got = last_reply()
+            if got is not None:
+                # the reply to this job's latest request (a hosted one billed it), so the checker can be fixed and tested
+                # on it; none when that request failed. Under its own name: ``response`` stays empty, no score or
+                # resume rule reads this
+                row["unprocessed_reply"] = {
+                    "text": (got.response_text or "")[:200_000], "tool_calls": repr(got.tool_calls)[:20_000],
+                    "finish_reason": got.finish_reason, "completion_tokens": got.completion_tokens}
+            persist([row])
+            if n >= MAX_CONSECUTIVE_TRANSPORT_ERRORS:
+                abort.set()
+                raise ModelRunError(f"{n} consecutive failures for {label}, the last one inside CrucibleForge "
+                                    f"itself ({why}) — aborting this model; the log has the traceback")
+
+        note_reply(None)            # a job that fails before its first request has no reply
         try:
             rows = _generate_checked() if int(cfg["defaults"].get("ctx_short_retry", 0) or 0) \
                 else _generate()
@@ -2496,12 +2546,19 @@ def _run_one_model_body(cfg, entry, cases, csvw: _Csv, smoke,
                     f"{n} consecutive transport failures for {label} — server "
                     f"unreachable/unstable, aborting this model (last: {str(e)[:160]})")
             return
-        with ctx.lock:
-            state["consecutive_errors"] = 0
+        except _ODD_REPLY as e:
+            _odd_reply(e)
+            return
         if case.get("chain"):
             # the attempt's in-run verdict (chains.py): the chain's next step depends on it
             from .chains import stamp_verdict
-            stamp_verdict(rows, case)
+            try:
+                stamp_verdict(rows, case)
+            except _ODD_REPLY as e:
+                _odd_reply(e)
+                return
+        with ctx.lock:
+            state["consecutive_errors"] = 0
         persist(rows)
         log.info("[%s] %s r%d done (%d rows)", label, case["id"], repeat, state["rows"])
 

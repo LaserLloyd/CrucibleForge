@@ -35,12 +35,15 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import threading
 import os
 import stat
 from pathlib import Path
 
 import yaml
+
+log = logging.getLogger(__name__)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CASES_DIR = ROOT_DIR / "cases"
@@ -569,16 +572,26 @@ def load_transcripts(label: str) -> list[dict]:
     path = transcript_path(label)
     if not path.exists():
         return []
-    rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
+    return dedupe_rows(_one_judge(label, read_jsonl(path)))
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    """Every readable row of a .jsonl file; a line that does not parse (a killed run's torn one) is skipped and
+    counted in the log. Lines end at ``\\n`` only: rows are written with ``ensure_ascii=False``, and ``str.splitlines``
+    also splits at U+2028, U+2029 and U+0085, so a reply holding one of those was lost and paid for again on every
+    resume. Read as bytes, so a line cut inside a UTF-8 character costs that line, not the whole file."""
+    rows, bad = [], 0
+    for raw in path.read_bytes().split(b"\n"):
+        raw = raw.strip()
+        if not raw:
             continue
         try:
-            rows.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue  # torn final line from a killed run — skip
-    return dedupe_rows(_one_judge(label, rows))
+            rows.append(json.loads(raw))
+        except ValueError:              # JSONDecodeError and UnicodeDecodeError
+            bad += 1
+    if bad:
+        log.warning("%s: %d unreadable line(s) skipped (left by a stopped or crashed run)", path.name, bad)
+    return rows
 
 
 def _one_judge(label: str, rows: list[dict]) -> list[dict]:
@@ -628,7 +641,15 @@ def _append_transcript(label: str, row: dict) -> None:
             needs_nl = f.read(1) != b"\n"
     else:
         needs_nl = False
+    line = json.dumps(row, ensure_ascii=False)
+    try:
+        line.encode("utf-8")
+    except UnicodeEncodeError:      # half an emoji somewhere in the row (a file a model wrote, say)
+        line = json.dumps(row)      # same row, written with \u escapes
+    # str.splitlines ends a line at these three as well, and some readers use it: escaped, the row reads back everywhere
+    for ch in ("\u2028", "\u2029", "\x85"):
+        line = line.replace(ch, f"\\u{ord(ch):04x}")
     with open(path, "a", encoding="utf-8") as f:
         if needs_nl:
             f.write("\n")
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.write(line + "\n")

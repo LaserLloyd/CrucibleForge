@@ -147,7 +147,7 @@ def verify(plan: dict, transcript_path) -> dict:
             with open(p, "rb") as f:
                 f.seek(int(plan["file_bytes"].get(label, 0)))
                 data = f.read().decode("utf-8", errors="replace")
-            for line in data.splitlines():
+            for line in data.split("\n"):
                 if not line.strip():
                     continue
                 try:

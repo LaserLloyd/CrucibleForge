@@ -637,12 +637,8 @@ def build_reference(results_dir: Path, prof: dict, cases_dir: Path | None = None
         label = p.name[len("transcripts_"):-len(".jsonl")]
         if label in excl or (labels and label not in labels):
             continue
-        rows = []
-        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                rows.append(json.loads(line))
-            except ValueError:
-                continue
+        from .config import read_jsonl
+        rows = read_jsonl(p)
         try:
             meta = json.loads((results_dir / f"meta_{label}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
