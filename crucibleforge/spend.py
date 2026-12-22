@@ -465,6 +465,14 @@ class _Ledger:
         return total, {k: v for k, v in held.items() if _pid_alive(pids.get(k))}
 
     def append(self, obj: dict) -> None:
+        # a line torn by a killed process must not swallow this one: the merged line would not parse, and its spend
+        # would not count against the cap
+        self.f.flush()
+        with self.path.open("rb") as raw:
+            if raw.seek(0, os.SEEK_END):
+                raw.seek(-1, os.SEEK_END)
+                if raw.read(1) != b"\n":
+                    self.f.write("\n")
         self.f.write(json.dumps(obj) + "\n")
 
 
@@ -823,12 +831,17 @@ def _add(model_id: str, cost: float, result=None, provider: str | None = None) -
                        cache_read_tokens=cr, prompt_tokens_total=pt,
                        output_tokens=result.completion_tokens or 0,
                        finish_reason=result.finish_reason)
-        _journal(rec)
+        # the ledger first: the cap reads it, the journal is a record for people
         p = ledger_path()
         if p is not None:
             with _Ledger(p) as lg:
                 lg.append({"ts": round(time.time(), 3), "pid": os.getpid(),
                            "model": model_id, "cost_usd": round(cost, 6), **({"kind": "judge"} if judge else {})})
+        try:
+            _journal(rec)
+        except OSError as e:
+            log.error("the spend journal ($CF_SPEND_JOURNAL) cannot be written (%s); this call is booked in the "
+                      "ledger", e)
     return cost
 
 
