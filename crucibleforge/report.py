@@ -294,6 +294,73 @@ def check_private_scope(scope: dict) -> int:
     return n
 
 
+#: the stop reasons the engine words itself, with nothing of the machine in them
+_PLAIN_STOP = re.compile(r"stopped(?: \(SIGTERM\)|: (?:spend cap reached \(\$[\d.,]+ of the \$[\d.,]+ run cap\)"
+                         r"|time window closed))?")
+
+
+def shown_error(text) -> str:
+    """A run's or judge phase's error text as a board shows it. The operator's own board has all of it. A public
+    board has the engine's own stop reasons only: a server's refusal names the other programs on that machine (who
+    holds a lease on which card), and no pattern knows those names."""
+    text = str(text or "?")
+    if not _PUBLIC_WORDS.get() or _PLAIN_STOP.fullmatch(text.strip()):
+        return text
+    return "run failed (the reason is in the operator's own report)"
+
+
+def _public_errors(node):
+    """``node`` (a model's ``meta``) as a public board shows it: every error text (``died`` = why a model copy went)
+    as :func:`shown_error` shows it, no notes of a copy's placement, and of ``loaded_by`` only the server's route and
+    this program's own name."""
+    if isinstance(node, dict):
+        out = {}
+        for k, v in node.items():
+            if k in ("error", "judge_error", "died") and isinstance(v, str) and v:
+                v = shown_error(v)
+            elif k == "placement" and isinstance(v, dict):
+                v = _public_errors({k_: v_ for k_, v_ in v.items() if k_ != "notes"})
+            elif k == "loaded_by" and isinstance(v, str):
+                m = re.match(r"(?:api|jit):/[^\s()]*(?: \(crucibleforge[\w-]*\))?", v)
+                v = m.group(0) if m else "another client"
+            else:
+                v = _public_errors(v)
+            out[k] = v
+        return out
+    if isinstance(node, list):
+        return [_public_errors(v) for v in node]
+    return node
+
+
+#: what may follow "transport failure: " and the like on a public board: the client's own words about a silent or cut
+#: stream, and the one server answer that is about the model under test. Everything else there is a server's text, and
+#: no list of refusal words is complete ("CUDA 1 is in use by ...", "... is busy", "used by x.exe (pid 1)")
+_OWN_ROW_TEXT = (r"(?:no data (?:event for|from the server for) \d|no answer started within \d|no SSE data in 200|"
+                 r"stream dropped before a finish_reason|read timeout|"
+                 r'server error: \{"message": "The prompt does not fit the context)')
+_SERVER_TEXT = (
+    re.compile(r"\b(transport failure|server rejected the model's output|request rejected(?: mid-episode)?|"
+               r"harness error on this reply|the server refused the prompt): (?!" + _OWN_ROW_TEXT + r")[^\n]*",
+               re.IGNORECASE),
+    # runner's note of a load that was refused at the wider context: the brackets hold the rig's words, line breaks too
+    re.compile(r"(the rig would not serve the wide window \d+) \([\s\S]*?\)(?=; this round runs at \d)"),
+    # a refusal's HTTP status followed by the server's body, quoted anywhere else
+    re.compile(r"(\(HTTP \d{3}(?:, [^()\n]*)?\)): [^\n]*?(?=\); |$)", re.MULTILINE))
+
+
+def _no_server_text(node):
+    """Every string of ``node`` without the server text a public board must not quote (see :func:`shown_error`)."""
+    if isinstance(node, str):
+        for rx in _SERVER_TEXT:
+            node = rx.sub(r"\1", node)
+        return node
+    if isinstance(node, dict):
+        return {k: _no_server_text(v) for k, v in node.items()}
+    if isinstance(node, (list, tuple)):
+        return [_no_server_text(v) for v in node]
+    return node
+
+
 def public_leaks(text: str, scope: dict) -> list[str]:
     """The private terms (category names, case ids, labels) found in ``text``."""
     low = text.lower()
@@ -2561,14 +2628,14 @@ def _coverage(rows: list[dict], meta: dict, cfg: dict | None,
     if regen:
         notes.append("measured before its recommended sampler was set — re-test due")
     if failed:
-        notes.append("FAILED: " + _cut(str(meta.get("error") or "?"), 70))
+        notes.append("FAILED: " + _cut(shown_error(meta.get("error")), 70))
     if complete is False and cases:
         notes.append(f"partial ({cases}/{expected} cases)")
     if pending:
         unj = (f"{pending} row{'s' if pending != 1 else ''} unjudged"
                + (" (--no-judge)" if meta.get("no_judge") else ""))
         if meta.get("judge_error"):
-            notes.append(f"judge aborted: {_cut(str(meta['judge_error']), 70)}, {unj}")
+            notes.append(f"judge aborted: {_cut(shown_error(meta['judge_error']), 70)}, {unj}")
         else:
             notes.append(unj)
     if unparsable:
@@ -4215,8 +4282,10 @@ def model_stats(label: str, cfg: dict | None = None, rows: list[dict] | None = N
                          and not (r.get("judge") or {}).get("empty_generation")]
     judge_failed = len(judge_failed_rows)
     judge_unparsable = [
-        f"{r.get('case_id')}: verdict unparsable, excluded "
-        f"({_cut(str(r['judge'].get('judge_error') or r['judge'].get('judge_raw') or 'empty reply'), 80)})"
+        f"{r.get('case_id')}: verdict unparsable, excluded"
+        # the reason is the judge server's error or the judge's own words: for the operator, not for a public board
+        + ("" if _PUBLIC_WORDS.get() else
+           f" ({_cut(str(r['judge'].get('judge_error') or r['judge'].get('judge_raw') or 'empty reply'), 80)})")
         for r in judge_failed_rows]
     empty_gen = sum(1 for r in rows
                     if (r.get("judge") or {}).get("empty_generation"))
@@ -9935,7 +10004,7 @@ def render_failures(labels: list[str], stats: dict, cfg: dict | None) -> str:
             continue
         L += [f"## {l}", ""]
         if (s.get("meta") or {}).get("failed"):
-            L.append(f"- **run FAILED:** {_cut(str(s['meta'].get('error') or '?'), 400)}")
+            L.append(f"- **run FAILED:** {_cut(shown_error(s['meta'].get('error')), 400)}")
         elif status:
             L.append(f"- coverage: {status}")
         L += [f"- {n}" for n in notes]
@@ -12266,6 +12335,10 @@ def tree_part_keys(prof: dict, stats: dict, labels: list[str]) -> set[str]:
 
 # ------------------------------------------------------------- generate
 
+def _as_is(v):
+    return v
+
+
 def scorecard_section(md: str) -> str:
     """Just the '## Scorecard' block of a report.md text."""
     if "## Scorecard" not in md:
@@ -12377,6 +12450,14 @@ def _generate(labels_arg: str | None = None, write: bool = True,
         cfg = {**(cfg or {}), "_audience": PUBLIC}
         check_private_scope(_hidden(cfg))
     labels, stats, dropped = board_stats(labels_arg, cfg)
+    if write and not labels and board_labels():
+        # results are stored but none is on the board: when the reason is a profile that cannot be read, keep the
+        # files there are; an empty board used to replace a good one, with the reason in the log only
+        try:
+            _profile_applied(cfg)
+        except Exception as e:  # noqa: BLE001 - whatever stopped it, the board is not known to be empty
+            raise ConfigError(f"the benchmark profile cannot be read ({type(e).__name__}: {e}), so no stored result "
+                              "can be placed on the board. The existing report files were left as they are") from e
     archived = _archived_note()
     if dropped:
         extra = f"*{dropped} model(s) in results/ have no current benchmark run and are not shown.*"
@@ -12390,7 +12471,15 @@ def _generate(labels_arg: str | None = None, write: bool = True,
               + (f"\n{archived}\n" if archived else ""))
     else:
         md = render_markdown(labels, stats, cfg, archived_note=archived)
+    scrub = _as_is
     if public:
+        # error text quotes endpoints ("rig unreachable at http://..."); report.html is scrubbed by its renderer,
+        # and the same rule holds for every other public file
+        from .templates.board.render_html import scrub as _addresses
+
+        def scrub(v):
+            return _addresses(_no_server_text(v))
+        md = scrub(md)
         scope = _hidden(cfg)
         leaks = public_leaks(md, scope)
         if leaks:
@@ -12405,15 +12494,18 @@ def _generate(labels_arg: str | None = None, write: bool = True,
     if write:
         out = {
             "report.md": md,
-            "failures.md": (render_failures(labels, stats, cfg) if labels
-                            else "# CrucibleForge — failures\n\nNo results.\n"),
+            "failures.md": scrub(render_failures(labels, stats, cfg) if labels
+                                 else "# CrucibleForge — failures\n\nNo results.\n"),
             "report.json": json.dumps({"generated": datetime.now().isoformat(),
                                        # label / run_ids are the scorecard's inputs (judge agreement per model and
                                        # run), not board data: left out so report.json stays as it was
-                                       "models": (lambda ms: public_models45(ms) if public else ms)(
+                                       "models": (lambda ms: scrub({l_: ({**m_, "meta": _public_errors(m_["meta"])}
+                                                                    if isinstance(m_, dict) and m_.get("meta") else m_)
+                                                               for l_, m_ in public_models45(ms).items()})
+                                                  if public else ms)(
                                            {l_: {k: v for k, v in s_.items() if k not in _CARD_INPUTS}
                                             for l_, s_ in stats.items()}),
-                                       "separation": dict(LAST_SEPARATION)},
+                                       "separation": scrub(dict(LAST_SEPARATION))},
                                       indent=2, default=str),
             "report.html": render_report_html(labels, stats, cfg, archived),
         }

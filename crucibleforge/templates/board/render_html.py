@@ -52,16 +52,31 @@ THRESHOLDS = [10, 30, 50, 70, 90, 100]
 _URL = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s\"'<>)]+")
 # a dotted quad right after "version " / "v" is a version string (a vendor
 # build like 1.26.8.28), not an address ("v1.2.3.4" is already excluded by \w)
-_IPV4 = re.compile(r"(?<![\w.])(?<![Vv]ersion )\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?![\w.])")
+_IPV4 = re.compile(r"(?<![\w.])(?<![Vv]ersion )\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?!\w|\.\d)")
+# a private-range address is one whatever stands around it ("version", an underscore, a full stop)
+_PRIVATE_IPV4 = re.compile(r"(?<![\d.])(?:(?:10|127)\.\d{1,3}|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01])|"
+                           r"100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(?:\.\d{1,3}){2}(?::\d+)?(?!\d|\.\d)")
+_IPV6 = re.compile(r"\[(?:::1|(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){7})(?:[0-9a-f]{1,4}:){2}[0-9a-f:.]+)(?:%\w+)?\](?::\d+)?"
+                   r"|(?<![\w:])(?:fe[89ab][0-9a-f]|f[cd][0-9a-f]{2}|2[0-9a-f]{3}(?=[0-9a-f:]*::)):"
+                   r"[0-9a-f:]*:[0-9a-f]{1,4}(?![0-9a-z])(?:%\w+)?",
+                   re.IGNORECASE)
 _HOST = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.(?:ts\.net|local|lan|internal|home\.arpa)\b"
                    r"(?::\d+)?|\blocalhost:\d+\b", re.IGNORECASE)
 
 
+#: a home folder names its owner; the rest of the path is dropped with it
+_HOME = re.compile(r"(?:(?:/var)?/home|/Users)/[^\s\"'<>:,;)]+|\b[A-Za-z]:\\+Users\\+[^\s\"'<>:,;)]+")
+
+
 def scrub(value):
-    """Strip URLs, IPv4 addresses and private host names from every string
+    """Strip URLs, IP addresses, private host names and home folders from every string
     in ``value`` (recursively) — error text in Notes can quote an endpoint."""
     if isinstance(value, str):
-        return _HOST.sub("[host]", _IPV4.sub("[host]", _URL.sub("[url]", value)))
+        value = _HOME.sub("[path]", value)
+        value = _URL.sub("[url]", value)
+        for rx in (_IPV6, _IPV4, _PRIVATE_IPV4, _HOST):
+            value = rx.sub("[host]", value)
+        return value
     if isinstance(value, dict):
         return {scrub(k): scrub(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
