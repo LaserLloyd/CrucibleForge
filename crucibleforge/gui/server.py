@@ -543,6 +543,7 @@ class Handler(BaseHTTPRequestHandler):
             from ..profiles import active_name, apply_profile, load_profile, profile_judge
             prof = load_profile(data.get("profile") or active_name(cfg), cfg)
             cfg, cases = apply_profile(prof, cfg, smoke=smoke)
+            whole = len(cases)
             if cats:
                 cases = [c for c in cases if c["category"] in set(cats)]
             if diffs:
@@ -551,6 +552,9 @@ class Handler(BaseHTTPRequestHandler):
             if not cases:
                 raise ValueError("no cases match that selection")
             fresh = bool(data.get("fresh"))
+            if fresh and len(cases) < whole:        # the CLI refuses the same pair (_refuse_fresh_with_filter)
+                raise ValueError("'fresh' archives a model's whole result set, not only the selected categories or "
+                                 "difficulties: tick them all, or untick 'fresh' to re-run just these")
             samples = data.get("samples")
             then_judge = bool(data.get("then_judge", True))
             then_report = bool(data.get("then_report", True))
@@ -751,8 +755,13 @@ class Handler(BaseHTTPRequestHandler):
                              "ttft_ms": round((r.ttft_s or 0) * 1000)}
                 except Exception as e:  # noqa: BLE001
                     probe = {"ok": False, "error": str(e)[:300]}
+            # a server that answers 401/403 counts as reachable: say which key it wants or rejected (`status` does too)
+            from ..cli import _auth_wall_note
+            note = _auth_wall_note(app.cfg, prov, prov.auth_wall())
+            if note and app.cfg["providers"][name].get("api_key_env") and not prov.api_key:
+                note += ". The GUI reads the environment it was started with: restart it after setting the key"
             return self._json({"alive": alive, "models": ids, "n_models": len(ids),
-                               "probe": probe})
+                               "probe": probe, "note": note})
 
         if path == "/api/judge-candidates":
             cfg = app.reload()

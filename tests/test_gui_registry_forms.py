@@ -72,3 +72,16 @@ def test_a_refused_save_leaves_neither_file_nor_memory_changed(gui, monkeypatch)
     assert code == 400 and "reserved" in out["error"]
     assert gui.path.read_bytes() == before
     assert "n~judge" not in gui.httpd.RequestHandlerClass.app.cfg["providers"]
+
+
+def test_a_rejected_or_missing_key_is_named(gui, monkeypatch):
+    from crucibleforge.providers import Provider
+    monkeypatch.setattr(Provider, "alive", lambda self: True)
+    monkeypatch.setattr(Provider, "auth_wall", lambda self, probe=False: 401)
+    monkeypatch.setattr(Provider, "list_models", lambda self, refresh=False: set())
+    monkeypatch.delenv("CF_TEST_KEY", raising=False)
+    note = gui.req("POST", "/api/providers/test", {"name": "hosted"})[2]["note"]
+    assert "wants an API key: set $CF_TEST_KEY" in note and "restart it" in note
+    monkeypatch.setenv("CF_TEST_KEY", "synthetic-value-not-a-key")
+    note = gui.req("POST", "/api/providers/test", {"name": "hosted"})[2]["note"]
+    assert "rejected the API key from $CF_TEST_KEY" in note and "synthetic-value" not in note

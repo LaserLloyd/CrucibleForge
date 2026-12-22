@@ -108,3 +108,9 @@ def test_a_stop_during_the_link_check_stops_the_run(gui, monkeypatch):
     _wait_idle()
     runner.STOP.clear()
     assert not ran and srv.JOB.status()["result"]["stopped"]
+
+
+def test_fresh_with_a_partial_selection_is_refused(gui):
+    code, _, body = gui.req("POST", "/api/run", {"models": ["alpha"], "profile": "bench", "categories": ["tooluse"],
+                                                 "fresh": True})
+    assert code == 400 and "whole result set" in body["error"] and not srv.JOB.running()

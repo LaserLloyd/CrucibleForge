@@ -244,7 +244,7 @@
     $$("[data-ptest]", pe).forEach(b => b.addEventListener("click", guarded(async () => {
       b.disabled = true; b.textContent = "…";
       try { const r = await api("/api/providers/test", { body: { name: b.dataset.ptest } });
-        toast(`${b.dataset.ptest}: ${r.alive ? "UP" : "DOWN"}${r.alive ? `, ${r.n_models} models listed` : ""}`, !r.alive); await refresh(); }
+        toast(`${b.dataset.ptest}: ${r.note || (r.alive ? `UP, ${r.n_models} models listed` : "DOWN")}`, !r.alive || !!r.note); await refresh(); }
       finally { b.disabled = false; b.textContent = "test"; }
     })));
     $$("[data-pedit]", pe).forEach(b => b.addEventListener("click", () => {
@@ -291,7 +291,7 @@
     // save-then-test keeps a single code path; a failed test still leaves a valid entry to edit
     await api("/api/providers", { body: { name: f.name.value, type: f.type.value, base_url: f.base_url.value, api_key_env: f.api_key_env.value, api_key: f.api_key.value, concurrency: f.concurrency.value, headers: f.headers.value || null } });
     const r = await api("/api/providers/test", { body: { name: f.name.value } });
-    out.textContent = r.alive ? `UP — ${r.n_models} model(s) listed${r.models.length ? ": " + r.models.slice(0, 8).join(", ") + (r.models.length > 8 ? " …" : "") : " (no listing endpoint)"}` : "DOWN — unreachable or unauthorized";
+    out.textContent = r.note ? r.note : r.alive ? `UP — ${r.n_models} model(s) listed${r.models.length ? ": " + r.models.slice(0, 8).join(", ") + (r.models.length > 8 ? " …" : "") : " (no listing endpoint)"}` : "DOWN — no answer from this address";
     await refresh();
   }));
   $("#discover").addEventListener("click", guarded(async () => {
