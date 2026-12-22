@@ -27,7 +27,14 @@ def _stub_run(monkeypatch, archived):
 
     def stop(*a, **k):
         raise _Stop
-    monkeypatch.setattr(cli, "_fail_fast", stop)
+    # the archive step comes after the checks (2026-12-23): let them pass and stop at the next step, the guard
+    monkeypatch.setattr(cli, "_fail_fast", lambda cfg, entries, **k: (entries, {}))
+    monkeypatch.setattr(cli, "_settings_gate", lambda cfg, entries: (entries, {}))
+    monkeypatch.setattr(cli, "_conformance_gate", lambda cfg, entries, skip=False: (entries, {}))
+    monkeypatch.setattr(cli, "_unpriced_hosted", lambda cfg, entries: [])
+    monkeypatch.setattr(cli, "_refuse_dead_providers", lambda cfg, entries: None)
+    monkeypatch.setattr("crucibleforge.preflight.check_link_health", lambda cfg, entries: None)
+    monkeypatch.setattr(cli, "_ProviderGuard", stop)
 
 
 @pytest.mark.parametrize("flt", [{"cases": "A1"}, {"categories": "rp"}])

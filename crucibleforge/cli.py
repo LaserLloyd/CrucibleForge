@@ -144,7 +144,8 @@ def _archive_labels(labels: list[str]) -> None:
                 p.rename(dest / p.name)
                 moved += 1
     if moved:
-        log.info("archived %d prior result files to %s", moved, dest)
+        log.info("archived %d prior result files to %s (to go back, move them to %s again)", moved, dest,
+                 results_dir())
 
 
 # --------------------------------------------------------- WP-BENCH FIX-6
@@ -972,6 +973,14 @@ def _unpriced_hosted(cfg: dict, entries: list[dict]) -> list[str]:
     return out
 
 
+def _refuse_dead_providers(cfg: dict, entries: list[dict]) -> None:
+    """The reachability check run_models makes, before ``--fresh`` moves anything."""
+    from .providers import provider_for
+    for p in {id(p): p for p in (provider_for(cfg, e) for e in entries)}.values():
+        if not p.alive():
+            raise SystemExit(f"provider {p.name} ({p.base_url}) not reachable — nothing was archived or run")
+
+
 def cmd_run(args, cfg):
     from .runner import run_models
     # labels the generation phase actually ran (set below once run_models has
@@ -1030,8 +1039,6 @@ def cmd_run(args, cfg):
     if getattr(args, "allow_unpriced", False):
         from . import providers
         providers.ALLOW_UNPRICED = True
-    if getattr(args, "fresh", False):
-        _archive_labels([e["name"] for e in entries])
     needs_judge = any(c.get("rubric") or c.get("turns") for c in cases)
     entries, unrunnable = _fail_fast(cfg, entries, judge=getattr(args, "judge", None),
                                      check_judge=args.cmd == "all" and needs_judge
@@ -1054,6 +1061,10 @@ def cmd_run(args, cfg):
     if not getattr(args, "no_link_check", False):
         from .preflight import check_link_health
         check_link_health(cfg, entries)
+    if getattr(args, "fresh", False):
+        # after the checks: a provider that is down used to leave the earlier results archived and the board empty
+        _refuse_dead_providers(cfg, entries)
+        _archive_labels([e["name"] for e in entries])
     log.info("run: models=%s cases=%d smoke=%s fresh=%s",
              [e["name"] for e in entries], len(cases), args.smoke,
              getattr(args, "fresh", False))
