@@ -134,6 +134,10 @@
     if (!sel.models.length) throw new Error("select at least one model");
     if (!sel.categories.length) throw new Error("select at least one category");
     if (sel.fresh && !confirm("Fresh run: archive prior transcripts for the selected models?")) return;
+    const again = sel.models.filter(m => STATE.results_models.includes(m));
+    if (again.length && !sel.fresh && !confirm(`${again.join(", ")}: replies are already stored. Starting here generates ` +
+      "every selected question again, and a hosted model is paid again. To continue a stopped run, use `crucibleforge all` " +
+      "instead. Generate again?")) return;
     const r = await api("/api/run", { body: sel });
     toast(`started: ${r.models.length} model(s) × ${r.n_cases} cases`);
     updateJob(r.job);

@@ -398,7 +398,7 @@ another host name, set a token (`crucibleforge gui token rotate`, then restart t
 
 A run or judge job started in the GUI is a background thread that holds the results folder's write lock, like the
 CLI's writing commands; **Stop** finishes the in-flight case. The GUI runs the standard questions, the judge and
-the report. It does not place role-play sessions on their ladders, run the bonus packs, price a plan or set a spend
+the report. It does not resume: a second Start generates every selected question again. It does not place role-play sessions on their ladders, run the bonus packs, price a plan or set a spend
 cap: use `crucibleforge all` for a full 4.5 score. The first save of a hand-written `models.yaml` keeps the original
 as `models.yaml.bak`, because a save drops comments.
 
