@@ -147,6 +147,37 @@ class Job:
 JOB = Job()
 
 
+def start_writing_job(kind: str, fn) -> None:
+    """Start a job that appends to the results folder, under the folder's write lock (writelock.py), as every writing
+    CLI command does. Without it a GUI run beside a CLI run generated the same rows twice (a hosted model is paid
+    twice), and on Windows two writers lose each other's rows."""
+    from .. import writelock
+    if JOB.running():
+        raise RuntimeError(f"a {JOB.kind} job is already running")
+    results = cfgmod.results_dir()
+    try:
+        lock = writelock.acquire(results, f"gui ({kind})")
+    except writelock.ResultsBusy:
+        try:
+            holder = writelock.lock_path(results).read_text(encoding="utf-8").strip()[:200]
+        except (OSError, UnicodeError):
+            holder = ""
+        raise RuntimeError("another CrucibleForge command is writing this results folder"
+                           + (f" ({holder})" if holder else "")
+                           + ". Wait for it to finish or stop it, then try again") from None
+
+    def _locked():
+        try:
+            return fn()
+        finally:
+            writelock.release(lock)
+    try:
+        JOB.start(kind, _locked)
+    except BaseException:
+        writelock.release(lock)
+        raise
+
+
 class App:
     """Config + cached provider liveness, shared by request handlers."""
 
@@ -478,6 +509,8 @@ class Handler(BaseHTTPRequestHandler):
     def _api_post(self, path, data):
         app = self.app
         if path == "/api/stop":
+            if not JOB.running():
+                raise RuntimeError("nothing is running")
             from ..runner import STOP
             STOP.set()
             JOB.stop_event.set()
@@ -489,6 +522,13 @@ class Handler(BaseHTTPRequestHandler):
             entries = resolve_models(cfg, ",".join(models) if models else "all")
             if not entries:
                 raise ValueError("no models selected")
+            from ..cli import _unpriced_hosted
+            unpriced = _unpriced_hosted(cfg, entries)
+            if unpriced:
+                raise ConfigError(f"no price is set for the hosted model(s) {', '.join(unpriced)}, so the run's cost "
+                                  "could not be counted and every call would be refused. Remove the model on the "
+                                  "Models tab and add it again with its price per million tokens (0 and 0 for a free "
+                                  "endpoint), or add `price:` to it in models.yaml")
             cats = data.get("categories") or None
             diffs = data.get("difficulty") or None
             smoke = bool(data.get("smoke"))
@@ -517,6 +557,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not skip_link:
                     from ..preflight import check_link_health
                     check_link_health(cfg, entries)
+                if JOB.stop_event.is_set():     # run_models starts with a clean STOP: a stop pressed now was lost
+                    return {"run": {}, "stopped": "before the first request"}
                 if fresh:
                     _archive_labels(labels)
                 guard = _LmStudioGuard(cfg, entries)
@@ -539,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
                         generate(None)
                         out["report"] = "written"
                 return out
-            JOB.start("run", _do)
+            start_writing_job("run", _do)
             return self._json({"ok": True, "job": JOB.status(),
                                "models": labels, "n_cases": len(cases)})
 
@@ -561,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
                               stop=JOB.stop_event)
                 generate(None)
                 return {"judge": r, "report": "written"}
-            JOB.start("judge", _do)
+            start_writing_job("judge", _do)
             return self._json({"ok": True, "job": JOB.status()})
 
         if path == "/api/report":
