@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
 from pathlib import Path
 
 import yaml
@@ -867,7 +868,16 @@ def apply_profile(prof: dict, cfg: dict, smoke: bool = False) -> tuple[dict, lis
         # 4.5 chains (chains.py): one placeholder per chain; every rung must grade in-run
         # with no judge (fail closed here, before anything runs)
         from . import chains as _chains
-        _chains.check_gradeable(prof)
+        try:
+            _chains.check_gradeable(prof)
+        except AttributeError as e:
+            if sys.platform != "win32" or "'resource'" not in str(e):
+                raise
+            # the graders limit CPU and memory with a POSIX module that Windows does not have (__init__.py)
+            raise ConfigError(f"profile {prof.get('name')}: this test cannot run natively on Windows, because its "
+                              "code graders need Linux or macOS process limits. Run it in Docker "
+                              "(docs/FIRST-RUN-DOCKER.md) or WSL; the archived 4.1 test runs here with "
+                              "--profile bench") from e
         selected += _chains.chain_cases(prof)
         from . import routing as _routing
         _routing.spec(prof)        # a routing block is validated at load (fail closed)

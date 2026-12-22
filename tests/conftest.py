@@ -451,6 +451,7 @@ _NEEDS_LINUX_SANDBOX = (
     "fixcheck needs a POSIX host",
     "the code bank needs a POSIX host",
     "module 'resource' has no attribute",
+    "this test cannot run natively on Windows",      # the same cause, as profiles.apply_profile words it
 )
 
 
@@ -501,6 +502,7 @@ _HOST_DEPENDENT = {
             _T + "test_harness_v2_round2.py::test_two_processes_cannot_both_pass",
             _T + "test_parallel_judge_20261108.py::",
             _T + "test_budget.py::test_cli_home_json_and_exit_codes",
+            _T + "test_chatrp_std45_20261115.py::test_the_shipping_composition_has_no_real_person_part",
             _T + "test_budget.py::test_budget_needs_no_results_dir_or_models_yaml",
             _T + "test_claude_code_provider_20261111.py::test_config_needs_no_base_url",
             _T + "test_wp_bench_cli_v2.py::test_cli_main_all_writes_v2_contract"),
