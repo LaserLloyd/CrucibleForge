@@ -24,6 +24,13 @@ the bonus fix below (it adds a function to `totals45.py`).
   records) and the adult page's cut count. No score moves. The row note no longer repeats those cut-off sentences
   (prompts too long, unreadable verdicts and bonus-pack cuts stay). The scorer stamp moves with the bonus fix above.
 
+- **Wording of the `±`.** The docs and the report's legend now say what the `±` estimates: a 90% range for the
+  model's long-run average on the same test, worked out from repeat whole runs (the model's own from five runs,
+  else pooled over the models with repeat runs). They say separately that one new run varies more (about 1.4 times
+  the one-run `±`, an estimate from the same spread that was not validated on its own), and that the 0.45-point
+  figure in SCORING.md is that same estimate for two single runs, not the board's tie rule. No number, formula or
+  stored result changed.
+
 - **Release gate.** The `pre-push` hook now refuses a push to `main` or of a `v*` tag unless the CI workflow has a
   successful run for that exact commit (`scripts/ci_status.py <sha>` shows the status; a cancelled job is not green;
   `CF_RELEASE_WITHOUT_CI=<reason>` is the knowing override). Pushes to `dev` and `rc*` are not gated.

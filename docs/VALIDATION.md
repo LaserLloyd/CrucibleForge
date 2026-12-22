@@ -7,7 +7,8 @@ the `±` ranges on the board. It says what was not done, too.
 
 ## 1. Repeat runs
 
-Every `±` on the board comes from whole runs repeated on the same model. All runs used the same question sets,
+Every `±` on the board is a 90% range for a model's long-run average on the same test, and it comes from whole runs
+repeated on the same model. All runs used the same question sets,
 the same sampler settings and the one local judge.
 
 | Model | Full runs | NSFW+ runs |
@@ -73,6 +74,9 @@ The board prints the range and its source in every cell, and says so when a rang
 **Limits of the method.**
 - Few degrees of freedom (4 for Code and Chat, 8 for NSFW+). The t values widen the ranges for that.
 - The pooled spread assumes every model is about as noisy as the models that were repeated.
+- The `±` is a range for the long-run average, not for one new run. A single new run is expected to land within
+  about sqrt(2) = 1.4 times the one-run `±`, 9 times in 10; that is worked out from the same pooled spread and
+  has not been checked separately.
 - A different set of questions of the same kind is a separate uncertainty. It is not in the `±`; it is printed as
   information and it is what the rank rule uses (on the totals, with each model's pack noise added) ([Margins and ties](SCORING.md#margins-and-ties)).
 

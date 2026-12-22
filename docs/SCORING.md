@@ -322,17 +322,26 @@ range comes from the first of these that exists, and its source is printed with 
 2. **This run's own repeats** of its units, when the board has no repeat runs.
 3. **A stored estimate** (`calibration/run-noise-45.json`), labelled "estimate".
 
+The `±` is not a prediction for one new run. A single new run of the same model varies more than the long-run
+average does: its 90% range around a score from n runs is t x spread x sqrt(1 + 1/n), so about sqrt(2) = 1.4 times
+the printed `±` for a score from one run, and more for a mean of several runs. That figure is worked out from the
+same pooled spread; it has not been validated separately. A pooled spread also assumes the model varies about as
+much as the models that were repeated.
+
 Measured for 4.5 from 3 + 2 + 2 repeat runs of three models (4 degrees of freedom). One run: Code ±0.22 of 10
 (2.2%), Chat ±0.29 of 10 (2.9%), Overall ±0.31 of 20 (1.6%). Mean of two runs: Code ±0.16, Chat ±0.20, Overall
 ±0.22. NSFW /10, Uncensored /10 and NSFW+ /20 are wider than 5% for a single run; the board prints their ranges.
+These are the release figures; the pooled spreads are recomputed as repeat runs are added, and the current range
+and its source are printed beside every score.
 The runs, the pooled spreads and the limits of the method: [VALIDATION.md](VALIDATION.md).
 
 A separate figure, a bootstrap that resamples cards, programs and sessions (a session's two writer seeds move
 together) and re-runs the scoring, says how far a different set of questions of the same kind could move a score.
 It is printed as information and is not part of the `±`. The judge's lean is printed as information too.
 
-Read the margins as tiers, not rankings. Two models whose standard Overall differ by less than about 0.45 points
-are a tie; that figure is for two single runs and comes from repeat runs.
+Read the margins as tiers, not rankings. Two single runs whose standard Overall differ by less than about 0.45
+points cannot be told apart by run-to-run noise; that figure is sqrt(2) times the one-run range, worked out from the
+same pooled spread, not measured separately. The board's shared places come from the rank rule below.
 
 **Two ranges per total.** A total prints its own range and the standard score's range. They differ because a pack
 can open in one run and not in another, which moves the total more than the standard score; the 2.5% accuracy bar

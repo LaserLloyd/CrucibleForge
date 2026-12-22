@@ -23,7 +23,7 @@ Current suite: **4.5.1** (`SUITE_VERSION` in `crucibleforge/version.py`), profil
 
 **Code checked by code, the rest by a judge you run.** Code is run in a sandbox and compared with keys written in advance. Only what code cannot check goes to a judge model, which you can run locally; it must quote the line that earns each mark, and every row stores its grader and judge stamps. Rows judged by a different judge are scored and ranked on your board, and marked.
 
-**A ranked board with ranges and cost.** Code and Chat are each out of 10 and add up to Overall /20, plus bonus points from harder packs a model opens by scoring 90% on a part. Each score has a 90% range, ties are marked, and the report shows cost per run. `crucibleforge board` adds a model to the board by scoring that model alone.
+**A ranked board with ranges and cost.** Code and Chat are each out of 10 and add up to Overall /20, plus bonus points from harder packs a model opens by scoring 90% on a part. Each score has a 90% range for the model's long-run average, worked out from repeat runs; ties are marked, and the report shows cost per run. `crucibleforge board` adds a model to the board by scoring that model alone.
 
 **Additionally:**
 

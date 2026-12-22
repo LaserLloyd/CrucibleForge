@@ -12,7 +12,8 @@ itself. NSFW+ /20 (adult fiction) is shown beside Overall and is never part of i
 
 ## Reading the scores
 
-On Overall /20 (Code plus Chat, sets the rank), Code /10, Chat /10 and `±` (the 90% range of one run), see
+On Overall /20 (Code plus Chat, sets the rank), Code /10, Chat /10 and `±` (a 90% range for the model's long-run
+average on this test, from repeat runs), see
 [The scores](#the-scores). The judge: [docs/JUDGE.md](JUDGE.md); MakoBench's own board uses it locally at 8-bit.
 
 ## The scores
@@ -52,8 +53,8 @@ NSFW+ packs add inside NSFW and Uncensored and never enter Overall. How packs wo
   checked by code. Only what code cannot check goes to the judge.
 - **One judge.** On the published board the plain Qwen 3.8 27B, run locally at 8-bit (Q8), grades the role-play
   sessions, the long chat scenes and the NSFW+ classing, with a quoted line as evidence. There is no second reader.
-- **Ranges from repeat runs.** The `±` beside a score is a 90% range measured from whole runs repeated on the same
-  models. One run: Code ±0.22, Chat ±0.29, Overall ±0.31 on the standard score. The total's range is printed beside
+- **Ranges from repeat runs.** The `±` beside a score is a 90% range for the model's long-run average on this test,
+  worked out from whole runs repeated on the same models (a single new run varies about 1.4 times as much). One run: Code ±0.22, Chat ±0.29, Overall ±0.31 on the standard score. The total's range is printed beside
   it, because a pack can open in one run and not in another; the 2.5% accuracy bar was set for the standard score.
   NSFW+ needs two runs to get under 5%.
 - **Rank.** Rank = 1 + the number of models clearly better on the total (90% interval of the difference above

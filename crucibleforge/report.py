@@ -8700,10 +8700,12 @@ SEG45_LEGEND = (
     "otherwise the row reads \"x of y measured\" and is not ranked.",
     "NSFW+ = NSFW + Uncensored (each out of 10 on the standard set, plus their own bonus packs), in its own column "
     "beside Overall and never part of it (its two halves are printed too; breakdown in the section below the table).",
-    "± beside a score = its 90% accuracy range (INTENT-45), with its source named after it: the model's own "
-    "replicate runs when it has five or more, else the spread pooled over every model's replicate runs (a model "
-    "with two or more runs shows the mean of its runs; range = t x SD / sqrt(runs), t = the 90% Student value for "
-    "the number of runs behind the SD), else this run's own repeats, else a stored estimate.",
+    "± beside a score = its 90% accuracy range (INTENT-45): how far the printed score can sit from the model's "
+    "long-run average on this test, with its source named after it: the model's own replicate runs when it has "
+    "five or more, else the spread pooled over every model's replicate runs (a model with two or more runs shows "
+    "the mean of its runs; range = t x SD / sqrt(runs), t = the 90% Student value for the degrees of freedom "
+    "behind the SD), else this run's own repeats, else a stored estimate. It is not a range for one new run: a "
+    "single new run of a one-run model is estimated, from the same spread, to land within about 1.4 x the ±.",
     "{margin} {rank}",
     "Ladder packs are harder question sets worth up to 1 point per pack, unlocked by 90 % or more on the standard "
     "questions; their points add on top of Code and Chat and so count in Overall and the rank (\"= standard + "

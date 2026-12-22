@@ -4,8 +4,11 @@ The bar is each model's own accuracy: the true score is the model's long-run ave
 printed score should sit within ``intent.accuracy_target_pct`` (2.5) of the score's maximum of it, never more than
 ``intent.accuracy_limit_pct`` (5). Nothing here compares models.
 
-The range printed beside a score is the 90% half-width of that score from the model's OWN stored repeats in its own
-run (run noise): every unit with two or more repeats adds w^2 x s^2 / r (w = the unit's points, s^2 = the sample
+The range printed beside a score is the 90% half-width for the model's long-run average. On a board with replicate
+whole runs it comes from those runs (:func:`printed_accuracy`, :func:`_replicate_block`: the model's own spread from
+``OWN_MIN_RUNS`` runs on, else the pooled spread); it is not a range for one new run, whose 90% range is sqrt(n + 1)
+times the printed one for a mean of n runs (sqrt(2) for one run). Without replicate runs it comes from the
+model's OWN stored repeats in its own run (run noise): every unit with two or more repeats adds w^2 x s^2 / r (w = the unit's points, s^2 = the sample
 variance of its repeats, r = its repeats; for a part of the headline the same term comes from the engine's own
 bootstrap with every case kept once and only its repeats redrawn, ``report.repeat_noise45``). Units are independent,
 so a segment adds its units' variances, a section its segments', Overall = Code + Chat and NSFW+ = NSFW + Uncensored.
