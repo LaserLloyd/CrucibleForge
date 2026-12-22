@@ -44,6 +44,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import secrets
 import threading
 import time
@@ -60,6 +61,11 @@ from .markdown import md_to_html
 
 log = logging.getLogger("crucibleforge.gui")
 STATIC_DIR = Path(__file__).parent / "static"
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+#: the page's own files only, never inside another site's frame (inline style attributes are used, inline script is not)
+CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; "
+       "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+_TOKEN_IN_URL = re.compile(r"([?&]token=)[^&\s]*")
 
 
 # ------------------------------------------------------------ log capture
@@ -255,9 +261,10 @@ def _json_bytes(obj) -> bytes:
 class Handler(BaseHTTPRequestHandler):
     app: App = None  # set by serve()
     server_version = "crucibleforge-gui/3"
+    timeout = 60        # seconds one connection may keep a thread waiting for its request
 
-    def log_message(self, fmt, *args):  # quiet access log → debug
-        log.debug("http " + fmt, *args)
+    def log_message(self, fmt, *args):  # quiet access log → debug, never the ?token= of a first visit
+        log.debug("http %s", _TOKEN_IN_URL.sub(r"\1[token]", fmt % args))
 
     # ---------------------------------------------------------- plumbing
     def _send(self, code: int, body: bytes, ctype="application/json; charset=utf-8",
@@ -268,6 +275,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", CSP)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -293,7 +301,29 @@ class Handler(BaseHTTPRequestHandler):
             return True
         cand = (self.headers.get("X-CrucibleForge-Token") or self._cookie_token()
                 or (query.get("token") or [None])[0])
-        return bool(cand) and hmac.compare_digest(str(cand), tok)
+        # bytes: compare_digest raises on a non-ASCII str, which dropped the connection without an answer
+        return bool(cand) and hmac.compare_digest(str(cand).encode("utf-8", "replace"), tok.encode("utf-8", "replace"))
+
+    def _host_ok(self) -> bool:
+        """DNS rebinding: a web page can point its own host name at 127.0.0.1, and its requests then count as
+        same-origin here. With no token set that page could add a provider at its own address, name any environment
+        variable as its key and have the key sent there. So without a token only this computer's own names are
+        answered; with one, the page lacks the cookie and nothing more is needed."""
+        if self.app.token:
+            return True
+        raw = (self.headers.get("Host") or "").strip()
+        try:
+            host = urlparse("//" + raw).hostname or ""
+        except ValueError:
+            return False
+        return host in LOOPBACK_HOSTS
+
+    def _refused(self) -> bool:
+        if self._host_ok():
+            return False
+        self._err(403, "this address is not one of this computer's own names (127.0.0.1, localhost). To reach the "
+                       "GUI under another name, set an access token: crucibleforge gui token rotate, then restart it")
+        return True
 
     def _same_origin(self) -> bool:
         """State-changing requests must come from our own page (CSRF guard)."""
@@ -309,8 +339,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_json(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 2_000_000:
-            raise ValueError("body too large")
+        if not 0 <= n <= 2_000_000:
+            raise ValueError("body too large, or its length is not valid")
         raw = self.rfile.read(n) if n else b"{}"
         data = json.loads(raw or b"{}")
         if not isinstance(data, dict):
@@ -322,16 +352,19 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         path = u.path
+        if self._refused():
+            return None
         if path == "/" or path == "/index.html":
             if not self._authed(q):
                 return self._send(401, b"<h1>401</h1><p>Open the URL printed by <code>crucibleforge gui</code> (it carries the access token), or read the token with <code>crucibleforge gui token show</code>.</p>",
                                   "text/html; charset=utf-8")
-            extra = {}
             if self.app.token and q.get("token"):
-                extra["Set-Cookie"] = ("crucibleforge_token=" + self.app.token +
-                                       "; HttpOnly; SameSite=Strict; Path=/")
+                # keep the token in the cookie only: the address bar, history and bookmarks get the plain address
+                return self._send(303, b"", "text/plain; charset=utf-8", {
+                    "Location": "/", "Set-Cookie": ("crucibleforge_token=" + self.app.token +
+                                                    "; HttpOnly; SameSite=Strict; Path=/")})
             body = (STATIC_DIR / "index.html").read_bytes()
-            return self._send(200, body, "text/html; charset=utf-8", extra)
+            return self._send(200, body, "text/html; charset=utf-8")
         if path.startswith("/static/"):
             name = os.path.basename(path)  # no traversal
             f = STATIC_DIR / name
@@ -354,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        if self._refused():
+            return None
         if not self._authed(q):
             return self._err(401, "unauthorized")
         if not self._same_origin():
@@ -683,7 +718,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(cfg_path: str | None, host: str = "127.0.0.1", port: int = 8777,
           token: str | None = None, open_browser: bool = True) -> int:
-    loopback = host in ("127.0.0.1", "localhost", "::1")
+    loopback = host in LOOPBACK_HOSTS
     # Lockout recovery + the stored token (crucibleforge/accounts.py). Done
     # here, once, before the socket exists: no request can reach this code.
     data_dir = accounts.data_dir_for(cfg_path)
