@@ -14,9 +14,9 @@
  * Any step that fails exits 126 with one line on stderr (fail closed: the program never runs unjailed).
  */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <ftw.h>
 #include <grp.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
@@ -54,15 +54,45 @@ static void die(const char *what) {
     _exit(126);
 }
 
-static int give(const char *path, const struct stat *st, int flag, struct FTW *ftw) {
-    (void)flag; (void)ftw;
-    if (S_ISLNK(st->st_mode)) return 0;                  /* never follow or chown a link */
-    if (lchown(path, JAIL_UID, JAIL_GID) != 0) die("chown scratch");
-    mode_t m = st->st_mode & 07777;
-    m |= S_ISDIR(st->st_mode) ? 0777 : 0666;
+/* Hand one entry to the jail user, by descriptor: `fd` is O_PATH | O_NOFOLLOW, so it is the entry `st` describes and
+ * nothing a name could be swapped for meanwhile (a graded program that outlived its grader runs as the same jail user
+ * and may race this walk). chmod(path) follows a symbolic link; chmod through /proc/self/fd cannot be redirected.
+ * An entry that belongs to neither the benchmark nor the jail user, and a file with a second name (a hard link, which
+ * may be a file outside the scratch folder), are left alone. */
+static void give(int fd, const struct stat *st) {
+    char self[64];
+    if (S_ISLNK(st->st_mode)) return;                    /* never follow or chown a link */
+    if (st->st_uid != getuid() && st->st_uid != JAIL_UID) return;
+    if (!S_ISDIR(st->st_mode) && st->st_nlink > 1) return;
+    if (fchownat(fd, "", JAIL_UID, JAIL_GID, AT_EMPTY_PATH) != 0) die("chown scratch");
+    mode_t m = (st->st_mode & 0777) | (S_ISDIR(st->st_mode) ? 0777 : 0666);
     if ((st->st_mode & 0111) != 0) m |= 0111;
-    if (chmod(path, m) != 0) die("chmod scratch");
-    return 0;
+    snprintf(self, sizeof self, "/proc/self/fd/%d", fd);
+    if (chmod(self, m) != 0) die("chmod scratch");
+}
+
+/* `name` in the directory `at` and everything below it, the contents first: the program's folder itself is handed over
+ * last, so until then no other process of the jail user can enter it. An entry that vanishes meanwhile is skipped. */
+static void give_tree(int at, const char *name, int depth) {
+    struct stat st;
+    if (depth > 200) { errno = ELOOP; die("scratch"); }
+    int fd = openat(at, name, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        if (errno == ENOENT) return;
+        die("scratch");
+    }
+    if (fstat(fd, &st) != 0) die("scratch");
+    if (S_ISDIR(st.st_mode)) {
+        int dfd = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        DIR *d = dfd < 0 ? NULL : fdopendir(dfd);
+        if (!d) die("scratch");
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL)
+            if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) give_tree(dirfd(d), e->d_name, depth + 1);
+        closedir(d);
+    }
+    give(fd, &st);
+    close(fd);
 }
 
 /* The top directory under the scratch root that holds `p` (e.g. /tmp/cfwork/tmpab12), or 0 when `p` is not under it. */
@@ -80,12 +110,19 @@ static int scratch_top(const char *p, char *out, size_t n) {
 }
 
 static void give_scratch(int argc, char **argv) {
-    char cwd[4096], top[4096];
-    if (getcwd(cwd, sizeof cwd) && scratch_top(cwd, top, sizeof top))
-        if (nftw(top, give, 32, FTW_PHYS) != 0) die("scratch");
+    char cwd[4096], top[4096], dir[] = SCRATCH_ROOT;
+    size_t r = strlen(SCRATCH_ROOT);
+    dir[r - 1] = 0;                                      /* no trailing slash: with one, O_NOFOLLOW follows a link */
+    int root = open(dir, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (root < 0) {
+        if (errno == ENOENT) return;                     /* no scratch root, so nothing under it to hand over */
+        die("scratch root");
+    }
+    if (getcwd(cwd, sizeof cwd) && scratch_top(cwd, top, sizeof top)) give_tree(root, top + r, 0);
     for (int i = 1; i < argc; i++)
         if (argv[i][0] == '/' && scratch_top(argv[i], top, sizeof top))
-            if (nftw(top, give, 32, FTW_PHYS) != 0) die("scratch");
+            give_tree(root, top + r, 0);
+    close(root);
 }
 
 static void limit(int res, rlim_t v) {
