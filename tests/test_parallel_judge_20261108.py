@@ -604,7 +604,9 @@ def test_shard_restore_unloads_only_its_own_model(monkeypatch):
     from crucibleforge.providers import Provider
     p = Provider(name="sf", type="studioforge", base_url="http://rig.invalid/v1")
     p.own_unload_only, p._touched = True, True
-    p._plans = {ALIAS: {}, CANON: {}}
+    p._plans, p._own = {ALIAS: {}, CANON: {}}, {ALIAS, CANON}
+    monkeypatch.setattr(studioforge, "residents", lambda *a, **k: [
+        {"model_id": m, "active_requests": 0, "plan": {}} for m in (ALIAS, CANON)])
     seen = []
     monkeypatch.setattr(studioforge, "unload_models",
                         lambda b, k, h, mids: seen.append(sorted(mids)))

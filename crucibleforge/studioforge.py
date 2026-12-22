@@ -691,8 +691,11 @@ def load_model(model_id: str, base_url: str, api_key: str,
                      model_id, live.get("parallel"), live.get("ctx_size"),
                      live.get("devices"))
             try:
-                _mgmt("POST", base_url, api_key, headers,
-                      f"/api/models/{_quote(model_id)}/unload", timeout=WARMUP_TIMEOUT_S)
+                code, data = _mgmt("POST", base_url, api_key, headers,
+                                   f"/api/models/{_quote(model_id)}/unload", timeout=WARMUP_TIMEOUT_S)
+                if code >= 400 and code != 404:
+                    log.warning("%s: the rig refused to unload it for the re-plan (HTTP %d: %s) — the load below may "
+                                "keep the placement it has", model_id, code, str(data)[:300])
             except StatusUnavailable as e:
                 log.warning("pre-replan unload failed (%s) — continuing", e)
         waited = 0.0
@@ -772,13 +775,39 @@ def load_model(model_id: str, base_url: str, api_key: str,
     return time.perf_counter() - t0
 
 
+def _unload_refused(model_id: str, live: dict, ctx: int, devices, kv: str | None,
+                    code: int, data) -> dict:
+    """The rig refused to unload a resident :func:`load_exact` wanted to reload (another holder's lease, a priority
+    hold, another client's requests on it). Nothing more is sent. A resident that differs only in its slot count is
+    used as it is, and the log says so with the rig's reason (a slot count changes the speed: every slot has the same
+    context); any other shape is an error that carries the rig's words."""
+    err = data.get("error") if isinstance(data, dict) else None
+    why = str((err.get("message") if isinstance(err, dict) else err) or data)[:300]
+    same = (live.get("state") == "ready" and int(live.get("ctx_size") or 0) == int(ctx)
+            and (not kv or str(live.get("kv_cache_type") or "").lower() == str(kv).lower())
+            and (not devices or sorted(int(d) for d in live.get("devices") or [])
+                 == sorted(int(d) for d in devices)))
+    if same:
+        log.warning("%s: the rig refused to unload it for a reload (HTTP %d: %s) — keeping its %s slots",
+                    model_id, code, why, live.get("parallel"))
+        return live
+    raise StudioForgeError(f"{model_id} must be reloaded at ctx {ctx}, but the rig refused to unload it "
+                           f"(HTTP {code}): {why}", status=code)
+
+
+#: (base URL, model id, ctx) -> slot counts the rig refused at the last :func:`load_exact` of this process, so the
+#: same request asked again right after does not reload a model that came up narrower
+_REFUSED_WIDTHS: dict[tuple, set[int]] = {}
+
+
 def load_exact(model_id: str, base_url: str, api_key: str, headers: dict | None,
-               ctx: int, ladder, devices=None, kv: str | None = None) -> dict:
+               ctx: int, ladder, devices=None, kv: str | None = None, before_load=None) -> dict:
     """Serve ``model_id`` at exactly ``ctx`` per slot with the widest slot
     count of ``ladder`` the rig accepts (a model instance's ``parallel``:
     e.g. 16 -> 14 -> 12). Already resident at ctx with a ladder width: kept
     as is. Each refused width (4xx/507, or a load that never gets ready)
-    steps down; none fits -> StudioForgeError. Returns the live plan."""
+    steps down; none fits -> StudioForgeError. ``before_load`` is called before each load is asked for and may raise
+    (the caller's lease is gone). Returns the live plan."""
     ladder = sorted({int(n) for n in ladder}, reverse=True)
     try:
         live = loaded_plan(model_id, base_url, api_key, headers) or {}
@@ -790,6 +819,15 @@ def load_exact(model_id: str, base_url: str, api_key: str, headers: dict | None,
             and (not devices or sorted(int(d) for d in live.get("devices") or [])
                  == sorted(int(d) for d in devices))):
         return live
+    settled = (base_url, model_id, int(ctx))
+    if live.get("state") == "ready" and int(live.get("ctx_size") or 0) == int(ctx) and not kv:
+        have = int(live.get("parallel") or 0)
+        wider = {n for n in ladder if n > have}
+        if (have in ladder and wider <= _REFUSED_WIDTHS.get(settled, set())
+                and (not devices or sorted(int(d) for d in live.get("devices") or [])
+                     == sorted(int(d) for d in devices))):
+            return live         # this process just tried the wider counts and the rig refused them
+    _REFUSED_WIDTHS.pop(settled, None)
     body = {"ctx_size": int(ctx)}
     if devices:
         body["devices"] = [int(d) for d in devices]
@@ -802,13 +840,18 @@ def load_exact(model_id: str, base_url: str, api_key: str, headers: dict | None,
     for n in ladder:
         try:
             if live:
-                _mgmt("POST", base_url, api_key, headers,
-                      f"/api/models/{_quote(model_id)}/unload", timeout=WARMUP_TIMEOUT_S)
+                code, data = _mgmt("POST", base_url, api_key, headers,
+                                   f"/api/models/{_quote(model_id)}/unload", timeout=WARMUP_TIMEOUT_S)
+                if code >= 400 and code != 404:         # 404: gone already, nothing to unload
+                    return _unload_refused(model_id, live, ctx, devices, kv, code, data)
+            if before_load is not None:
+                before_load()
             code, data = _mgmt("POST", base_url, api_key, headers,
                                f"/api/models/{_quote(model_id)}/load",
                                json={**body, "parallel": n}, timeout=WARMUP_TIMEOUT_S)
         except StatusUnavailable as e:
             last = str(e)
+            _REFUSED_WIDTHS.setdefault(settled, set()).add(n)
             continue
         if code >= 400:
             last = f"HTTP {code}: {str(data)[:200]}"
@@ -818,6 +861,7 @@ def load_exact(model_id: str, base_url: str, api_key: str, headers: dict | None,
                 usable = m.group(1) if m else usable
             log.warning("%s: %d slots at ctx %d refused (%s) — trying fewer",
                         model_id, n, ctx, last)
+            _REFUSED_WIDTHS.setdefault(settled, set()).add(n)
             live = {}
             continue
         try:
@@ -826,6 +870,7 @@ def load_exact(model_id: str, base_url: str, api_key: str, headers: dict | None,
             last = str(e)
             log.warning("%s: %d slots did not come up (%s) — trying fewer", model_id, n, e)
             live = {"state": "failed"}
+            _REFUSED_WIDTHS.setdefault(settled, set()).add(n)
             continue
         live = loaded_plan(model_id, base_url, api_key, headers) or {}
         log.info("%s serving at exactly %s slots x ctx %s on %s", model_id,

@@ -222,6 +222,10 @@ class Provider:
     # load on EXACTLY the leased cards (load_exact) instead of load-recommended, which plans across
     # the whole rig (2026-11-13: a [2,3] lease's model landed on [0,1]). Config `exact_on_lease: true`.
     exact_on_lease: bool = False
+    # {(served model id, ctx per slot): (slot counts widest first, cards)} of the judges that declare ``instance_parallel``
+    # (get_provider): the one source of a judge's slot count, for the load under the lease and for JudgeClient's own
+    # check after it. Two numbers (this one and ``target_slots``) meant two loads per judge pass.
+    judge_slots: dict = field(default_factory=dict, repr=False)
     # Wider placement (2026-11-13): below min_slots on the leased cards, ask
     # the rig's dry-run planner whether more cards hold clearly more slots at
     # the same ctx and move there. "thinking" (default) = only for models the
@@ -242,6 +246,13 @@ class Provider:
     # never touched it (hosted models only) restores nothing (2026-10-29: an
     # API-only run reloaded an embedder the nightly had evicted, at 02:37)
     _touched: bool = field(default=False, repr=False)
+    # the models THIS run loaded, the only ones it may unload at its end: ``_plans`` also holds a resident another
+    # program loaded and this run merely used
+    _own: set = field(default_factory=set, repr=False)
+    # (model id, holder name) of a lease that ended on the rig, so it is taken again under the same name
+    _lost_lease: tuple[str, str] | None = field(default=None, repr=False)
+    # {model id: KV cache type the server chose} of the judges this run loaded without naming one
+    _judge_kv: dict = field(default_factory=dict, repr=False)
     _status_cache: tuple = field(default=(0.0, None), repr=False)
     # HTTP status of the last GET /models probe (None = no answer / not probed)
     last_probe_status: int | None = field(default=None, repr=False)
@@ -407,7 +418,13 @@ class Provider:
         """Headers for StudioForge management calls (the X-MCP-Pin lives
         here). ``client_name`` lets a caller (e.g. the judge phase) declare
         itself under a different identity than the run's own — see
-        ``_headers`` and the rig-integration contract."""
+        ``_headers`` and the rig-integration contract. While this provider
+        holds a lease with a recorded holder, that holder is the name: the
+        rig refuses an unload or reload of a leased model from any other
+        name (409 ``lease_conflict``; the ladder judge's exact load sent
+        ``crucibleforge-judge-<name>`` under a ``crucibleforge`` lease)."""
+        if self._lease is not None and self._lease.get("_holder"):
+            client_name = self._lease["_holder"]
         h = {k: v for k, v in self.headers.items() if k.lower() != "content-type"}
         if self.type == "studioforge":
             h.setdefault("X-SF-Client", client_name or studioforge.LEASE_HOLDER)
@@ -440,8 +457,16 @@ class Provider:
                         "(no lease, no unload; WP-BENCH FIX-1 resident fast path)",
                         model_id, live.get("parallel"), live.get("ctx_size"))
                 return 0.0
+            was = self._resident_shape(model_id)
             if self.lease:
-                return self._lease_load(model_id, context_length)
+                try:
+                    return self._lease_load(model_id, context_length)
+                except _LeaseEnded as e:
+                    log.warning("%s — loading once more under a new lease", e)
+                    self._note_own(model_id, was)
+                    return self._lease_load(model_id, context_length)
+                finally:
+                    self._note_own(model_id, was)       # also when it failed after the model came up
             if self.day_single_card:
                 raise studioforge.DayCardRefused(
                     "day mode needs a GPU lease (lease: true) — refused rather than "
@@ -454,8 +479,67 @@ class Provider:
                                        min_slots=self.min_slots, target_slots=self.target_slots)
             self._remember_plan(model_id)
             self._enforce_kv(model_id, context_length)
+            self._note_own(model_id, was)
             return t
         return 0.0
+
+    _SHAPE = ("parallel", "ctx_size", "devices")
+
+    def _resident_shape(self, model_id: str) -> dict | None:
+        """The live plan of ``model_id`` before this run loads it; {} = not resident, None = the rig did not say
+        (asked twice: one lost answer must not leave this run's model loaded at its end)."""
+        for _ in range(2):
+            try:
+                return studioforge.loaded_plan(model_id, self.base_url, self.api_key, self.mgmt_headers()) or {}
+            except studioforge.StudioForgeError:
+                time.sleep(studioforge.READY_POLL_S)
+        return None
+
+    def _note_own(self, model_id: str, was: dict | None) -> None:
+        """Record ``model_id`` as loaded by this run, unless it was resident before and was kept as it was (then it
+        belongs to whoever loaded it). Where the rig did not say, a model on cards this run leases is its own; without
+        a lease it stays."""
+        plan = self._plans.get(model_id)
+        if not plan:
+            return
+        if was == {} or (was is None and self._lease is not None) or (was and any(plan.get(k) != was.get(k) for k in self._SHAPE)):
+            self._own.add(model_id)
+
+    def _unload_own(self, before: set, wait_idle_s: float) -> None:
+        """Unload the models this run loaded and nothing else: not a resident from before the run, not a model that
+        is no longer in the shape this run loaded (it was evicted and somebody loaded it again), and not one that is
+        still answering after ``wait_idle_s``."""
+        from . import stopflag
+        ours = [m for m in self._own if m not in before]
+        deadline = time.monotonic() + wait_idle_s
+        while ours:
+            try:
+                up = {r["model_id"]: r for r in studioforge.residents(self.base_url, self.api_key,
+                                                                      self.mgmt_headers())}
+            except studioforge.StudioForgeError as e:
+                log.warning("residents unreadable (%s) — %s left loaded", e, ", ".join(ours))
+                return
+            for m in list(ours):
+                plan = self._plans.get(m) or {}
+                r = up.get(m) or {}
+                live = {**(r.get("plan") or {}), "loaded_by": r.get("loaded_by")}
+                if m not in up:
+                    ours.remove(m)              # a released lease already took it down
+                elif any(plan.get(k) is not None and live.get(k) != plan[k]
+                         for k in (*self._SHAPE, "loaded_by")):
+                    log.warning("%s was loaded again since this run loaded it (another shape or another client) — "
+                                "somebody else's now, left loaded", m)
+                    ours.remove(m)
+            idle = [m for m in ours if not up[m]["active_requests"]]
+            if idle:
+                studioforge.unload_models(self.base_url, self.api_key, self.mgmt_headers(), idle)
+                ours = [m for m in ours if m not in idle]
+            if ours and time.monotonic() >= deadline:
+                log.warning("%s: loaded by this run but still answering somebody's request — left loaded",
+                            ", ".join(ours))
+                return
+            if ours and stopflag.sleep(studioforge.READY_POLL_S):
+                return
 
     def _resident_ready(self, model_id: str, context_length: int | None) -> bool:
         """True when ``model_id`` is already resident, ``ready``, multi-slot,
@@ -518,8 +602,14 @@ class Provider:
             # a crashed run's lease for this model (STEP4: 92fa55704e1e) is
             # released first, never stacked under a second one
             studioforge.release_stale_leases(self.base_url, self.api_key, hdrs,
-                                             studioforge.LEASE_HOLDER, model_id)
-            devices = self.claim_devices(model_id)
+                                             self._lost_holder(model_id) or studioforge.LEASE_HOLDER, model_id)
+            judge = self._judge_load(model_id, context_length)
+            if judge and judge[1] and not self.day_single_card:
+                devices = list(judge[1])        # the judge's own cards, as the judge phase leases them
+                if studioforge.vacate_render_leases(self.base_url, self.api_key, hdrs, devices, self.render_vacate_mcp):
+                    self._vacated_render = True
+            else:
+                devices = self.claim_devices(model_id)
             try:
                 self._acquire(model_id, devices)
             except studioforge.StudioForgeError as e:
@@ -535,27 +625,43 @@ class Provider:
                     return self.switch_model(model_id, context_length)
                 raise
         self._load_under_lease(model_id, context_length)
-        if self._wants_wider_devices(model_id):
+        if not self._judge_load(model_id, context_length) and self._wants_wider_devices(model_id):
             self._widen_devices(model_id, context_length)
+        lease = self._standing_lease(model_id)
         plan = self._plans.get(model_id) or {}
         log.info("%s serving under lease %s: parallel=%s ctx=%s devices=%s", model_id,
-                 self._lease.get("_lease_id"), plan.get("parallel"), plan.get("ctx_size"),
+                 lease.get("_lease_id"), plan.get("parallel"), plan.get("ctx_size"),
                  plan.get("devices"))
         return time.perf_counter() - t0
+
+    def _standing_lease(self, model_id: str) -> dict:
+        """The run's lease. The keepalive drops a lease that ended on the rig, also while a load waits: then nothing is
+        loaded without one."""
+        lease = self._lease
+        if lease is None:
+            raise _LeaseEnded(f"the GPU lease for {model_id} ended during its load", status=409)
+        return lease
+
+    def _lost_holder(self, model_id: str) -> str | None:
+        return self._lost_lease[1] if self._lost_lease and self._lost_lease[0] == model_id else None
 
     def _acquire(self, model_id: str, devices: list[int]) -> dict:
         """Take the run's GPU lease on ``devices`` (the provider's force /
         busy-unload policy) and start its keepalive."""
+        # a lease that was lost is taken again under the name it had; a judge's own lease never uses force
+        lost = self._lost_holder(model_id)
+        holder = lost or studioforge.LEASE_HOLDER
+        force = self.force_evict and not self.day_single_card and not _is_judge_holder(holder)
         lease = studioforge.acquire_lease(
-            self.base_url, self.api_key, self.mgmt_headers(), devices, model_ids=[model_id],
+            self.base_url, self.api_key, self.mgmt_headers(client_name=holder), devices, model_ids=[model_id],
             reason=f"crucibleforge benchmark: {model_id.rsplit('/', 1)[-1]}",
-            idle_ttl_s=self.lease_idle_ttl_s, wait_busy_s=self.wait_busy_s,
-            force=self.force_evict and not self.day_single_card,
-            busy_unload_after_s=(self.busy_unload_after_s
-                                 if self.force_evict and not self.day_single_card
-                                 else None))
+            idle_ttl_s=self.lease_idle_ttl_s, wait_busy_s=self.wait_busy_s, force=force,
+            busy_unload_after_s=self.busy_unload_after_s if force else None,
+            **({"holder": holder} if lost else {}))
+        self._lost_lease = None
         lease["_model_id"] = model_id
         lease["_devices"] = [int(d) for d in devices]
+        lease["_holder"] = holder
         self._lease = lease
         # a lease can evict residents (force_evict): they are restored
         # even when the phase fails before any load (review S5)
@@ -586,7 +692,26 @@ class Provider:
         except studioforge.StudioForgeError as e:
             log.info("lease did not produce a ready %s (%s) — loading it explicitly",
                      model_id.rsplit("/", 1)[-1], str(e)[:120])
-        leased = sorted(int(d) for d in (self._lease or {}).get("_devices") or [])
+        leased = sorted(int(d) for d in self._standing_lease(model_id).get("_devices") or [])
+        judge = self._judge_load(model_id, context_length)
+        if judge and leased:
+            # one load at the judge's declared slot count and cards; JudgeClient.load then finds it as asked
+            ladder, cards, kv = judge
+            if cards and not set(cards) <= set(leased):
+                raise studioforge.StudioForgeError(
+                    f"judge {model_id} names cards {sorted(cards)}, but this run's lease is on {leased}", status=409)
+            leased = sorted(cards or leased)
+            if kv is None:
+                self._drop_foreign_judge(model_id, hdrs)
+            live = studioforge.load_exact(model_id, self.base_url, self.api_key, hdrs, int(context_length), ladder,
+                                          devices=leased, kv=kv, before_load=lambda: self._standing_lease(model_id))
+            self._remember_plan(model_id, live=live)
+            if kv is None:
+                self._judge_kv[model_id] = live.get("kv_cache_type")
+            log.info("judge %s: %s slots x ctx %s, KV cache %s", model_id, live.get("parallel"), live.get("ctx_size"),
+                     live.get("kv_cache_type"))
+            self._check_inside_lease(model_id)
+            return
         if self.exact_on_lease and leased:
             # A provider restricted to named cards (lease_devices) loads on EXACTLY the leased
             # cards: load-recommended plans across the whole rig and placed a [2,3] lease's model
@@ -595,7 +720,8 @@ class Provider:
             ctx = int(context_length or 32768)
             live = studioforge.load_exact(model_id, self.base_url, self.api_key, hdrs, ctx,
                                           range(max(1, int(self.target_slots or 1)), 0, -1),
-                                          devices=leased, kv=self.wanted_kv())
+                                          devices=leased, kv=self.wanted_kv(),
+                                          before_load=lambda: self._standing_lease(model_id))
             self._remember_plan(model_id, live=live)
         else:
             studioforge.load_model(model_id, self.base_url, self.api_key, context_length,
@@ -606,6 +732,43 @@ class Provider:
         self._check_inside_lease(model_id)
         self._enforce_kv(model_id, context_length)
         self._check_inside_lease(model_id)
+
+    def _drop_foreign_judge(self, model_id: str, hdrs: dict) -> None:
+        """Before a judge load that leaves the KV cache type to the server: a resident that this run did not load that
+        way (left by a killed ladder judge, say) may hold another type, and load_exact would keep it because it fits in
+        every other respect. It is unloaded first, once it is idle; a refusal or a client that never finishes is an
+        error, never a judge on the wrong arithmetic."""
+        from . import stopflag
+        deadline = time.monotonic() + self.wait_busy_s
+        while True:
+            live = studioforge.loaded_plan(model_id, self.base_url, self.api_key, hdrs)
+            if not live or not live.get("active_requests") or model_id in self._judge_kv:
+                break
+            if time.monotonic() >= deadline or stopflag.sleep(studioforge.READY_POLL_S):
+                raise studioforge.StudioForgeError(
+                    f"judge {model_id}: loaded by somebody else and still answering their requests", status=409)
+        if not live or (model_id in self._judge_kv and live.get("kv_cache_type") == self._judge_kv[model_id]):
+            return
+        log.info("judge %s: a resident with KV cache %s that this phase did not load — loading it afresh", model_id,
+                 live.get("kv_cache_type"))
+        if not studioforge.unload_model(self.base_url, self.api_key, hdrs, model_id):
+            raise studioforge.StudioForgeError(
+                f"judge {model_id}: loaded by somebody else with KV cache {live.get('kv_cache_type')}, and the rig "
+                "refused to unload it (its reason is in the log)", status=409)
+
+    def _judge_load(self, model_id: str, context_length: int | None
+                    ) -> tuple[tuple[int, ...], tuple[int, ...] | None, str | None] | None:
+        """(slot counts widest first, cards, KV cache type) when this load is a judge with a declared slot count, else None.
+        The context is part of the key: the same model can be a subject too, at its own (wider) window.
+
+        The slot count changes only the speed: every slot has the same context and a request sees only its own. The KV
+        cache type is part of the arithmetic, so it stays what each judge pass has always ended on: the server's choice
+        in the judge phase (its lease is in the judge's name), the run's setting in the ladder judge's."""
+        found = self.judge_slots.get((model_id, int(context_length or 0)))
+        if not found:
+            return None
+        own = _is_judge_holder((self._lease or {}).get("_holder"))
+        return (*found, None if own else self.wanted_kv())
 
     def _check_inside_lease(self, model_id: str) -> None:
         """Fail closed when the model is serving on a card outside its lease (a restricted
@@ -804,6 +967,33 @@ class Provider:
                                       self.mgmt_headers(client_name=lease.get("_holder")),
                                       lease["_lease_id"])
 
+    def _touch_lease_once(self, lease: dict) -> bool:
+        """One keepalive touch. False = the rig no longer has this lease (idled out, or ended by its operator):
+        it is dropped here and said so, and the runner's next eviction check takes a new one before it reloads.
+        It used to go unnoticed: the reload then ran without a lease, on cards that could be somebody else's.
+        A touch that fails while the lease still stands (or cannot be looked up) changes nothing."""
+        hdrs = self.mgmt_headers(client_name=lease.get("_holder"))
+        lid = lease["_lease_id"]
+        if studioforge.touch_lease(self.base_url, self.api_key, hdrs, lid):
+            return True
+        try:
+            standing = studioforge.list_leases(self.base_url, self.api_key, hdrs)
+        except studioforge.StudioForgeError as e:
+            log.warning("GPU lease %s: keepalive failed and the lease list is unreadable (%s) — trying again "
+                        "at the next touch", lid, e)
+            return True
+        if any(str(x.get("id") or x.get("lease_id") or "") == str(lid) for x in standing):
+            log.warning("GPU lease %s: keepalive refused although the lease stands — trying again at the next touch",
+                        lid)
+            return True
+        log.error("GPU lease %s (cards %s) is gone from the rig: other programs may use those cards now. "
+                  "A new lease is taken before the next load", lid, lease.get("_devices"))
+        if self._lease is lease:
+            self._lost_lease = (str(lease.get("_model_id")), str(lease.get("_holder") or studioforge.LEASE_HOLDER))
+            self._lease = None
+            return False
+        return True         # this run has already moved on to another lease: keep that one alive
+
     def _start_keepalive(self) -> None:
         # a re-lease (wider placement) can outlive a keepalive that saw no
         # lease for a moment and exited: start a fresh one then
@@ -816,11 +1006,8 @@ class Provider:
             while True:
                 time.sleep(period)
                 lease = self._lease
-                if lease is None:
+                if lease is None or not self._touch_lease_once(lease):
                     return
-                studioforge.touch_lease(self.base_url, self.api_key,
-                                        self.mgmt_headers(client_name=lease.get("_holder")),
-                                        lease["_lease_id"])
 
         self._keepalive = threading.Thread(target=_loop, name="crucibleforge-lease-keepalive",
                                            daemon=True)
@@ -878,6 +1065,7 @@ class Provider:
         """Release the standing GPU lease (idempotent; safe at exit), then
         hand the render tenant its card back if we vacated it."""
         lease = self._lease
+        self._lost_lease = None
         if lease is not None:
             self._lease = None
             studioforge.release_lease(self.base_url, self.api_key,
@@ -1090,7 +1278,7 @@ class Provider:
                 # a stopped bench-all left its model resident and the next
                 # judge lease was refused 409 (2026-10-31).
                 before = {r["model_id"] for r in (state or [])}
-                ours = [m for m in self._plans if m not in before]
+                ours = [m for m in self._own if m not in before]
                 if ours:
                     studioforge.unload_models(self.base_url, self.api_key,
                                               self.mgmt_headers(), ours)
@@ -1100,24 +1288,11 @@ class Provider:
             # models WE loaded that were not resident before: unload them so
             # the cards go back to whoever had them (a 97 GiB judge left
             # resident blocks the pin reconciler until its TTL)
-            if self.day_single_card or self.own_unload_only:
-                # day mode / a shard: unload exactly the models this run
-                # loaded — never a resident someone else loaded while we ran
-                ours = [m for m in self._plans if m not in before]
-                if ours:
-                    studioforge.unload_models(self.base_url, self.api_key,
-                                              self.mgmt_headers(), ours)
-                if self.own_unload_only:
-                    return
-            for mid in ([] if self.day_single_card else list(self._plans)):
-                if mid not in before:
-                    try:
-                        studioforge.unload_all(self.base_url, self.api_key, self.mgmt_headers(),
-                                               wait_busy_s=60,
-                                               keep=tuple(r for r in before))
-                    except studioforge.StudioForgeError as e:
-                        log.warning("unload of our %s failed: %s", mid, e)
-                    break
+            # exactly the models this run loaded, whatever the mode: this used to unload every resident that was
+            # not there at the start, so an idle model another program had loaded during the run went too
+            self._unload_own(before, wait_idle_s=0.0 if self.own_unload_only else 60.0)
+            if self.own_unload_only:
+                return
             if not state:
                 return
             try:
@@ -1434,6 +1609,8 @@ def get_provider(cfg: dict, name: str) -> Provider:
         busy_unload_after_s=(float(p["busy_unload_after_s"])
                              if p.get("busy_unload_after_s") not in (None, False, "") else None),
     )
+    if ptype == "studioforge":
+        prov.judge_slots = _judge_slots(cfg, name)
     for m in list(cfg.get("models") or []) + list((cfg.get("judge") or {}).get("candidates") or []):
         if isinstance(m, dict) and m.get("provider") == name and m.get("price") and m.get("model_id"):
             prov.prices.setdefault(str(m["model_id"]), dict(m["price"]))
@@ -1445,6 +1622,27 @@ def get_provider(cfg: dict, name: str) -> Provider:
         apply_lease_mode(prov, LEASE_MODE[0])
     _CACHE[key] = (cfg, prov)
     return prov
+
+
+class _LeaseEnded(studioforge.StudioForgeError):
+    """The run's GPU lease ended on the rig while its model was being loaded."""
+
+
+def _judge_slots(cfg: dict, provider: str) -> dict[tuple[str, int], tuple]:
+    """Provider.judge_slots from the judge candidates of ``cfg`` that declare ``instance_parallel`` and a context."""
+    from . import instances
+    out = {}
+    for c in (cfg.get("judge") or {}).get("candidates") or []:
+        ctx = c.get("context_length", c.get("context")) if isinstance(c, dict) else None
+        if ctx and c.get("provider") == provider and c.get("model_id") and c.get("instance_parallel"):
+            inst = instances.from_cand(c)
+            out[(inst.sid, int(ctx))] = (tuple(sorted(set(inst.parallel), reverse=True)), inst.devices)
+    return out
+
+
+def _is_judge_holder(holder) -> bool:
+    from .judge import JUDGE_LEASE_HOLDER
+    return str(holder or "").startswith(JUDGE_LEASE_HOLDER)
 
 
 # ------------------------------------------------------------ lease modes

@@ -53,7 +53,7 @@ def test_sigterm_in_lease_retry_unloads_what_this_run_loaded(monkeypatch):
     gets SIGTERM: the wait ends at once AND A is unloaded on the way out (it
     used to stay resident and the judge's lease was refused 409)."""
     p, calls = _provider(monkeypatch)
-    p._plans = {"A": {"ctx_size": 4096}}
+    p._plans, p._own = {"A": {"ctx_size": 4096}}, {"A"}
     p._touched = True
     threading.Timer(0.3, stopflag.ABORT.set).start()
     from crucibleforge import studioforge

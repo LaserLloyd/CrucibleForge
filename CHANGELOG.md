@@ -13,10 +13,16 @@ the bonus fix below (it adds a function to `totals45.py`).
 
 - **Hardening (review 2026-12-22).** Stored replies holding U+2028, U+2029 or U+0085 are read back instead of being
   dropped and generated again (rows hidden until now can reappear in existing folders). One reply the harness cannot
-  process is an errored row, not the end of the batch. The ladder judge's reload is sent under the name that holds the
-  lease, so StudioForge no longer refuses it; a lease that ended on the rig is taken again before the next load. The
+  process is an errored row, not the end of the batch. A judge with `instance_parallel` is loaded once, at that slot
+  count and on its `instance_devices`; `target_slots` and `lease_devices` no longer apply to it, which used to cost a second load or a refused one. The KV cache type of
+  each judge phase is unchanged. A refused unload or reload is read and logged with the rig's reason; a lease that ended
+  on the rig is taken again before the next load; and a finished run unloads only the models it loaded itself, no longer
+  an idle one that another program loaded meanwhile. The
   GUI refuses foreign host names without a token, takes the results write lock, and keeps a provider's other settings
-  on an edit. `report --public` removes addresses from every file. `run --fresh` archives only after the checks pass.
+  on an edit. `report --public` removes addresses and home folders from every file and quotes no server refusal that
+  names other programs. A report whose
+  profile cannot be read keeps the existing board. In the container image, `cf-jail` hands the scratch folder over by
+  descriptor: a leftover graded program could swap in a link and have any file made writable. `run --fresh` archives only after the checks pass.
 
 - **Bonus counted unrounded.** The Code and Chat bonus is the pack points earned: the card's value minus its standard
   value (`totals45.ladder_step_points`), not the section score rounded to 0.1 minus the standard. The rounded

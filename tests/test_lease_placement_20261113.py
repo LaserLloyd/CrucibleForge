@@ -26,7 +26,7 @@ def rig(monkeypatch):
     state = {"plan": None}
     monkeypatch.setattr(sf, "wait_ready", lambda *a, **k: (_ for _ in ()).throw(sf.StudioForgeError("never")))
 
-    def load_exact(model_id, base_url, api_key, headers, ctx, ladder, devices=None, kv=None):
+    def load_exact(model_id, base_url, api_key, headers, ctx, ladder, devices=None, kv=None, **k):
         calls["exact"].append({"ctx": ctx, "ladder": list(ladder), "devices": devices, "kv": kv})
         state["plan"] = {"state": "ready", "ctx_size": ctx, "parallel": list(ladder)[0],
                          "devices": devices, "kv_cache_type": kv}
