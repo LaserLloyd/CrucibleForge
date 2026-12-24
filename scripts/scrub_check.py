@@ -436,6 +436,10 @@ def local_rule_summary() -> tuple[int, str]:
 # identifier rules are relaxed here — every credential, path and host rule
 # still applies to this file.
 LOCAL_RULE_EXEMPT = {"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"}
+# The copy of ThemeForge carries its own public names. It is verified byte for byte against forgeui.lock.json
+# by scripts/themeforge/check.py, which also refuses any other file in the folder, so nothing hand-written can
+# hide there. Again only the LOCAL identifier rules are relaxed.
+LOCAL_RULE_EXEMPT_DIR = "crucibleforge/gui/static/ui-theme/"
 
 
 def _skipped(rel: str) -> bool:
@@ -715,7 +719,7 @@ def scan(root: Path, staged: bool = False, rev: str | None = None,
             continue
 
         in_fixtures = bool(FIXTURE_PATH.search(rel))
-        is_license = Path(rel).name in LOCAL_RULE_EXEMPT
+        no_local_rules = Path(rel).name in LOCAL_RULE_EXEMPT or rel.startswith(LOCAL_RULE_EXEMPT_DIR)
         is_codebank_log = bool(CODEBANK_FIXTURE.search(rel))
         for lineno, line in enumerate(text.splitlines(), 1):
             if OK_MARKER.search(line):
@@ -723,7 +727,7 @@ def scan(root: Path, staged: bool = False, rev: str | None = None,
             for pattern, why in rules:
                 if in_fixtures and why in HEURISTIC_IN_FIXTURES:
                     continue
-                if is_license and why == "a local private identifier":
+                if no_local_rules and why == "a local private identifier":
                     continue
                 if is_codebank_log and why == HOME_PATH_WHY:
                     # Fictional /home/<user> is fine here; /var/home is the
