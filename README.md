@@ -138,6 +138,12 @@ From each project's own README or documentation.
 
 Pick lm-evaluation-harness when you want established academic tasks, or a model loaded straight from Hugging Face weights. Pick promptfoo when you want to test your own prompts and compare models on them. Pick Inspect when you want to write your own evaluations in Python or run its pre-built ones. Pick CrucibleForge when you want one fixed, ranked test of code and role-play chat that costs little to run.
 
+<!-- themeforge:start -->
+## Interface
+
+The look, the controls and some of the scripts come from [ThemeForge](https://github.com/LaserLloyd/ThemeForge) and are committed here, so nothing has to be downloaded. How the interface works and how to change it: [docs/UI.md](docs/UI.md).
+<!-- themeforge:end -->
+
 ## License and contact
 
 MIT No Attribution ([MIT-0](LICENSE)). Author: Laser Lloyd. Releases up to 3.7.0 were MIT. The embedded board font is under the SIL Open Font License. Changes: [CHANGELOG.md](CHANGELOG.md). Security reports: [SECURITY.md](SECURITY.md).
