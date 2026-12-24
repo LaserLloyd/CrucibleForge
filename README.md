@@ -141,3 +141,13 @@ Pick lm-evaluation-harness when you want established academic tasks, or a model 
 ## License and contact
 
 MIT No Attribution ([MIT-0](LICENSE)). Author: Laser Lloyd. Releases up to 3.7.0 were MIT. The embedded board font is under the SIL Open Font License. Changes: [CHANGELOG.md](CHANGELOG.md). Security reports: [SECURITY.md](SECURITY.md).
+
+## Recent updates
+
+In the code on `dev` since release 4.5.1; the 4.5.1 container image does not have them yet.
+
+- **2026-12-23:** A stored reply is no longer lost, and paid for again, because of an odd character or a damaged line. A finished run unloads only the models it loaded itself. `report --public` removes addresses and home folders from every file, and the web view refuses foreign host names without a token.
+- **2026-12-19:** The Code and Chat bonus is exactly the pack points earned, no longer rounded with the section total. The report counts, per model, the answers that were cut off at their token limit and scored 0.
+- **2026-12-16:** A prompt too long for a model's own context counts as 0, so the model is ranked instead of staying unfinished.
+
+Older changes are in the [changelog](CHANGELOG.md).
