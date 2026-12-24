@@ -183,7 +183,7 @@ Optional settings go in `deploy/compose/.env` (copy `.env.example`):
 | `LLM_BASE_URL` | `http://host.docker.internal:1234/v1` | your local server as the container sees it (seeds `models.yaml` once; later edit it in the GUI) |
 | `CRUCIBLEFORGE_GUI_TOKEN` | empty (`/data/gui_token`, else random per start) | stable GUI access token; lost it? see [Accounts and lockout recovery](RUNNING.md#accounts-and-lockout-recovery) |
 | `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` | empty | hosted providers; names must match `api_key_env` |
-| any other key, e.g. `STUDIOFORGE_API_KEY` | not set | add the line to `.env`, then set `api_key_env: STUDIOFORGE_API_KEY` on that provider in the GUI (Providers) |
+| any other key, e.g. `STUDIOFORGE_API_KEY` | not set | add the line to `.env`, then set `api_key_env: STUDIOFORGE_API_KEY` on that server in the GUI (Settings, Servers) |
 | `CRUCIBLEFORGE_ALLOW_UNSANDBOXED` | `1` | the container is the sandbox for model-written code ([why](deploy/docker.md#coding-cases-and-the-sandbox)) |
 | `BIND_ADDR` / `HOST_PORT` | `127.0.0.1` / `8777` | host side of the port mapping; a token is required off-loopback |
 

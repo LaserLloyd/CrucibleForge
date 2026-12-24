@@ -11,6 +11,7 @@ Endpoints (JSON unless noted):
   GET  /api/report.json       report.json
   GET  /api/pairwise          pairwise.md
   GET  /api/rows?model=L[&case=ID][&failed=1]   transcript rows (drill-down)
+  GET  /api/cases[?categories=a,b][&quick=1]    the questions; quick lists generated ones without building them
   POST /api/run               {models, categories, difficulty, smoke, fresh, samples,
                                judge, then_judge, then_report}
   POST /api/judge             {models, samples, force, judge}
@@ -118,7 +119,7 @@ class Job:
     def status(self) -> dict:
         return {"running": self.running(), "kind": self.kind,
                 "started": self.started, "finished": self.finished,
-                "error": self.error, "result": self.result}
+                "error": self.error, "result": self.result, "stopped": self.stop_event.is_set()}
 
     def start(self, kind: str, fn):
         with self.lock:
@@ -243,21 +244,28 @@ class App:
                   for m in cfg["models"]]
         cases = load_cases()
         by_cat: dict[str, dict] = {}
-        for c in cases:
+        for c in cases:     # dict.get: a generated bonus question is counted, not built (all of them take over a minute)
             d = by_cat.setdefault(c["category"], {"total": 0, "hard": 0, "smoke": 0})
             d["total"] += 1
-            d["hard"] += c.get("difficulty") == "hard"
-            d["smoke"] += bool(c.get("smoke"))
+            d["hard"] += dict.get(c, "difficulty") == "hard"
+            d["smoke"] += bool(dict.get(c, "smoke"))
         results = cfgmod.results_dir()
         have = sorted(p.stem.removeprefix("transcripts_")
                       for p in results.glob("transcripts_*.jsonl"))
-        from ..profiles import list_profiles, load_profile
+        from .. import chains
+        from ..profiles import active_name, list_profiles, load_profile, profile_judge
         profs = []
         for name in list_profiles(cfg):
             try:
                 pr = load_profile(name, cfg)
+                # what a run asks: the profile's own list plus one entry per chain, as apply_profile adds them (it is
+                # not called here: it also switches the process to that profile, under a run that may be going)
+                asked = collections.Counter({k: len(v) for k, v in pr["cases"].items()})
+                chained = chains.chain_cases(pr) if pr.get("chains") else []
+                asked.update(c["category"] for c in chained)
                 profs.append({"name": name, "description": pr.get("description", ""),
                               "n_cases": sum(len(v) for v in pr["cases"].values()),
+                              "asked": dict(asked), "chains": len(chained), "judge": profile_judge(pr),
                               "categories": list(pr["cases"].keys())})
             except Exception as e:  # noqa: BLE001
                 profs.append({"name": name, "description": f"invalid: {e}", "n_cases": 0})
@@ -266,7 +274,7 @@ class App:
         except ConfigError:
             bench_judge = None
         return {"config_path": cfg.get("_path"), "results_dir": str(results),
-                "profiles": profs,
+                "profiles": profs, "default_profile": active_name(cfg),
                 "revision": revision(cfg), "providers": provs, "models": models,
                 "judge": cfg["judge"], "bench_judge": bench_judge,
                 "categories": cfgmod.CATEGORIES,
@@ -500,6 +508,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/cases":
             cats = q.get("categories", [None])[0]
             cases = load_cases([c for c in cats.split(",")] if cats else None)
+            unbuilt = []
+            if q.get("quick", ["0"])[0] == "1":     # the page lists these first and asks for the full list after it
+                unbuilt = [{"id": c["id"], "category": c["category"], "difficulty": "", "grader": "", "smoke": False,
+                            "prompt": "", "unbuilt": True} for c in cases if not getattr(c, "rendered", True)]
+                cases = [c for c in cases if getattr(c, "rendered", True)]
             slim = [{"id": c["id"], "category": c["category"],
                      "difficulty": c.get("difficulty", "medium"),
                      "grader": c.get("grader") or c.get("rubric") or
@@ -508,7 +521,7 @@ class Handler(BaseHTTPRequestHandler):
                      "prompt": (c.get("prompt") or (c.get("turns") or [""])[0]
                                 or (c.get("tool_script") or [{}])[0].get("user", ""))[:400]}
                     for c in cases]
-            return self._json({"cases": slim})
+            return self._json({"cases": slim + unbuilt})
         return self._err(404, "no such endpoint")
 
     # ------------------------------------------------------------- POST api
@@ -532,9 +545,9 @@ class Handler(BaseHTTPRequestHandler):
             unpriced = _unpriced_hosted(cfg, entries)
             if unpriced:
                 raise ConfigError(f"no price is set for the hosted model(s) {', '.join(unpriced)}, so the run's cost "
-                                  "could not be counted and every call would be refused. Remove the model on the "
-                                  "Models tab and add it again with its price per million tokens (0 and 0 for a free "
-                                  "endpoint), or add `price:` to it in models.yaml")
+                                  "could not be counted and every call would be refused. Edit the model under Settings, "
+                                  "Models and give it its price per million tokens (0 and 0 for a free endpoint), or "
+                                  "add `price:` to it in models.yaml")
             cats = data.get("categories") or None
             diffs = data.get("difficulty") or None
             smoke = bool(data.get("smoke"))
@@ -681,9 +694,12 @@ class Handler(BaseHTTPRequestHandler):
                     m["enabled"] = bool(data["enabled"])
                 if data.get("context_length"):
                     m["context_length"] = int(data["context_length"])
+                elif "context_length" in data:
+                    m.pop("context_length", None)       # the field was emptied: the default counts again
                 if "price" in data:
-                    if data["price"]:
-                        m["price"] = {"input": float(data["price"].get("input", 0)),
+                    if data["price"]:       # the form holds two numbers: cache_read, basis and the like stay
+                        m["price"] = {**(m.get("price") or {}),
+                                      "input": float(data["price"].get("input", 0)),
                                       "output": float(data["price"].get("output", 0))}
                     else:
                         m.pop("price", None)
@@ -768,17 +784,26 @@ class Handler(BaseHTTPRequestHandler):
             cands = data.get("candidates")
             if not isinstance(cands, list):
                 raise ValueError("candidates must be a list")
-            clean = []
+            clean, left = [], list(cfg["judge"].get("candidates") or [])
             for c in cands:
                 if not c.get("provider") or not c.get("model_id"):
                     continue
                 if c["provider"] not in cfg["providers"]:
                     raise ValueError(f"unknown provider {c['provider']}")
-                d = {"provider": c["provider"], "model_id": c["model_id"]}
-                if c.get("context_length"):
-                    d["context_length"] = int(c["context_length"])
-                if c.get("thinking"):
-                    d["thinking"] = True
+                # an entry that is moved keeps its other settings (name, price, extra_body ...)
+                same = [o for o in left if (o.get("provider"), o.get("model_id")) == (c["provider"], c["model_id"])]
+                was = next((o for o in same if o == c), same[0] if same else {})
+                if was:
+                    left.remove(was)
+                if was == c:
+                    clean.append(was)
+                    continue
+                d = {**was, "provider": c["provider"], "model_id": c["model_id"]}
+                for key, kind in (("context_length", int), ("thinking", bool)):
+                    if c.get(key):
+                        d[key] = kind(c[key])
+                    elif key in c:
+                        d.pop(key, None)
                 clean.append(d)
             cfg["judge"]["candidates"] = clean
             if data.get("samples"):

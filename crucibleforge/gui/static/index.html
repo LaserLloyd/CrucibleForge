@@ -2,172 +2,158 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CrucibleForge — LLM benchmark</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>CrucibleForge</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7h16l-2 11a3 3 0 0 1-3 2H9a3 3 0 0 1-3-2z' fill='%23c98a12'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
 </head>
 <body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-overview" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-run" viewBox="0 0 24 24"><path d="M7 5v14l12-7z"/></symbol>
+  <symbol id="i-results" viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></symbol>
+  <symbol id="i-questions" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
+  <symbol id="i-model" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol>
+  <symbol id="i-judge" viewBox="0 0 24 24"><path d="M12 4v16M8 20h8M5 7h14M5 7l-2.5 6h5zM19 7l-2.5 6h5z"/></symbol>
+  <symbol id="i-files" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-bad" viewBox="0 0 24 24"><path d="M12 7v6M12 17h.01"/><circle cx="12" cy="12" r="9"/></symbol>
+  <symbol id="i-unknown" viewBox="0 0 24 24"><path d="M7 12h10"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+
+<button type="button" class="skip" id="skip">Skip to the page</button>
 <header class="top">
-  <div class="brand">CrucibleForge <span class="ver" id="revision"></span></div>
-  <nav id="tabs">
-    <button data-tab="dash" class="active">Dashboard</button>
-    <button data-tab="run">Run</button>
-    <button data-tab="results">Results</button>
-    <button data-tab="models">Models</button>
-    <button data-tab="cases">Cases</button>
+  <a class="brand" href="#overview">CrucibleForge</a>
+  <nav class="nav" id="nav" aria-label="Pages">
+    <a href="#overview" data-page="overview"><svg><use href="#i-overview"/></svg><span>Overview</span></a>
+    <a href="#run" data-page="run"><svg><use href="#i-run"/></svg><span>Run</span></a>
+    <a href="#results" data-page="results"><svg><use href="#i-results"/></svg><span>Results</span></a>
+    <a href="#questions" data-page="questions"><svg><use href="#i-questions"/></svg><span>Questions</span></a>
+    <a href="#settings" data-page="settings"><svg><use href="#i-settings"/></svg><span>Settings</span></a>
   </nav>
-  <div class="jobbar" id="jobbar"><span class="dot idle" id="jobdot"></span><span id="jobtext">idle</span>
-    <button id="stopbtn" class="danger small" hidden>Stop</button></div>
+  <div class="job" id="job">
+    <a class="job__link" href="#run"><span class="dot" id="jobdot"></span><span id="jobtext" role="status">Nothing running</span></a>
+    <button type="button" class="btn btn--small" id="stopbtn" hidden>Stop</button>
+  </div>
 </header>
 
-<main>
-<!-- ================= Dashboard ================= -->
-<section id="tab-dash" class="tab active">
-  <div class="grid2">
-    <div class="card">
-      <h2>Providers <button class="small ghost" id="refreshprov">re-check</button></h2>
-      <table class="list" id="provtable"><thead><tr><th>name</th><th>type</th><th>endpoint</th><th>key</th><th>state</th></tr></thead><tbody></tbody></table>
-    </div>
-    <div class="card">
-      <h2>Judge</h2>
-      <div id="judgeinfo" class="muted"></div>
-      <h2 style="margin-top:1rem">Case set</h2>
-      <table class="list" id="casetable"><thead><tr><th>category</th><th>cases</th><th>hard</th><th>smoke</th></tr></thead><tbody></tbody></table>
-    </div>
-  </div>
-  <div class="card">
-    <h2>Registry</h2>
-    <table class="list" id="dashmodels"><thead><tr><th>model</th><th>provider</th><th>id</th><th>ctx</th><th>price $/1M</th><th>results</th></tr></thead><tbody></tbody></table>
-    <p class="muted" id="paths"></p>
-  </div>
-</section>
+<main id="main" tabindex="-1">
+  <div class="callout callout--bad" id="problem" role="alert" hidden></div>
 
-<!-- ================= Run ================= -->
-<section id="tab-run" class="tab">
-  <div class="grid2">
-    <div class="card">
-      <h2>Models under test</h2>
-      <div id="runmodels" class="checks"></div>
-      <div class="row"><button class="small ghost" id="selall">all enabled</button><button class="small ghost" id="selnone">none</button></div>
-    </div>
-    <div class="card">
-      <h2>What to run</h2>
-      <div class="row"><label>profile</label><select id="profilesel"><option value="bench">bench</option></select><span class="muted" id="profilehint"></span></div>
-      <div id="runcats" class="checks"></div>
-      <div class="row"><label>difficulty</label>
-        <label class="chk"><input type="checkbox" name="diff" value="easy" checked> easy</label>
-        <label class="chk"><input type="checkbox" name="diff" value="medium" checked> medium</label>
-        <label class="chk"><input type="checkbox" name="diff" value="hard" checked> hard</label></div>
-      <div class="row">
-        <label class="chk"><input type="checkbox" id="smoke"> smoke (fast subset)</label>
-        <label class="chk"><input type="checkbox" id="fresh"> fresh (archive prior results)</label>
-        <label class="chk"><input type="checkbox" id="thenjudge" checked> judge afterwards</label>
-        <label class="chk"><input type="checkbox" id="nolink"> skip pre-flight probe</label>
-      </div>
-      <div class="row">
-        <label>judge</label><select id="judgesel"><option value="">the bench profile's judge</option></select>
-        <label>samples</label><input type="number" id="samples" min="1" max="7" value="1" style="width:4em">
-      </div>
-      <div class="row">
-        <button id="startrun" class="primary">Start benchmark</button>
-        <button id="judgeonly">Judge pending rows</button>
-        <button id="reportonly">Re-render report</button>
-        <button id="pairwisebtn">Pairwise Elo</button>
-      </div>
-      <p class="muted" id="runhint">Profile <code>bench45</code> is the current 4.5 test, <code>bench</code> the archived 4.1 test. This page runs the standard questions and the judge. A full 4.5 score also needs the role-play placements and the bonus packs, and a price plan before you pay: use <code>crucibleforge all</code> for that.</p>
-    </div>
-  </div>
-  <div class="card">
-    <h2>Log <button class="small ghost" id="clearlog">clear</button></h2>
-    <pre id="log" class="log"></pre>
-  </div>
-</section>
+  <!-- ================= Overview ================= -->
+  <section id="page-overview" class="page page--mid" hidden>
+    <div class="page__head"><div><h1>Overview</h1><p class="sub" id="ov-lead">Loading</p></div><a class="btn btn--primary" id="ov-go" href="#run">Set up a run</a></div>
+    <div id="ov-body"></div>
+  </section>
 
-<!-- ================= Results ================= -->
-<section id="tab-results" class="tab">
-  <div class="card">
-    <div class="row between">
-      <h2>Report</h2>
-      <div class="row">
-        <select id="drillmodel"><option value="">drill-down: pick a model…</option></select>
-        <label class="chk"><input type="checkbox" id="drillfailed" checked> failures only</label>
-        <button class="small ghost" id="drillgo">show rows</button>
-        <a class="small ghost btnlink" href="/api/report.json" target="_blank">report.json</a>
+  <!-- ================= Run ================= -->
+  <section id="page-run" class="page page--mid" hidden>
+    <div class="page__head"><div><h1>Run</h1><p class="sub">Pick the models and the test. The report updates when the run ends.</p></div></div>
+    <div id="activity-top"></div>
+    <form id="runform" class="run">
+      <div class="run__main">
+        <fieldset class="group"><legend>Models to test</legend><div class="card" id="runmodels"></div>
+          <div class="under"><button type="button" class="btn btn--quiet btn--small" id="selall">Choose all that are on</button><button type="button" class="btn btn--quiet btn--small" id="selnone">Choose none</button></div></fieldset>
+        <fieldset class="group"><legend>Test</legend><div class="card" id="runprofiles"></div></fieldset>
+        <fieldset class="group"><legend>Options</legend>
+          <div class="card">
+            <label class="row row--switch"><span class="row__text"><b>Quick check</b><small>A small subset that proves the setup works. It is not a score.</small></span><input type="checkbox" role="switch" class="switch" id="smoke"></label>
+            <label class="row row--switch"><span class="row__text"><b>Grade with the judge afterwards</b><small>Open answers, such as stories, get no mark until a judge has read them.</small></span><input type="checkbox" role="switch" class="switch" id="thenjudge" checked></label>
+          </div>
+          <details class="card more" id="narrow"><summary><b>Narrow the questions</b><small id="narrowsum">All categories and levels</small></summary>
+            <div class="row row--stack"><span class="row__text"><b>Categories</b><small>Only the ones in the chosen test are listed.</small></span><div class="chips" id="runcats"></div></div>
+            <div class="row row--stack"><span class="row__text"><b>Levels</b></span><div class="chips" id="rundiffs"></div></div>
+          </details>
+          <details class="card more" id="runadvanced"><summary><b>Advanced</b><small>Judge, samples, start fresh, connection check</small></summary>
+            <div class="row"><label class="row__text" for="judgesel"><b>Judge</b><small>Only the test's own judge counts on the board.</small></label><select id="judgesel"></select></div>
+            <div class="row"><label class="row__text" for="samples"><b>Readings per answer</b><small>How often the judge reads each open answer, 1 to 7.</small></label><input type="number" id="samples" min="1" max="7" value="1" inputmode="numeric"></div>
+            <label class="row row--switch"><span class="row__text"><b>Start fresh</b><small id="freshhint">Archives the stored answers of the chosen models first.</small></span><input type="checkbox" role="switch" class="switch" id="fresh"></label>
+            <label class="row row--switch"><span class="row__text"><b>Skip the connection check</b><small>Starts without asking each server first.</small></span><input type="checkbox" role="switch" class="switch" id="nolink"></label>
+          </details>
+        </fieldset>
+        <section class="group"><h2>Other jobs</h2>
+          <div class="card">
+            <div class="row"><span class="row__text"><b>Grade waiting answers</b><small>The judge reads stored answers of the chosen models that have no mark yet: <span id="gradejudge"></span>.</small></span><button type="button" class="btn" id="judgeonly">Grade answers</button></div>
+            <div class="row"><span class="row__text"><b>Compare head to head</b><small>The judge picks the better of two answers, again and again, and ranks the chosen models (Elo). Creative writing only.</small></span><button type="button" class="btn" id="pairwisebtn">Compare models</button></div>
+          </div></section>
+        <div id="activity-bottom"><details class="card more activity" id="activity"><summary><b>Log</b><small id="activitysum">What the last job wrote</small></summary>
+          <p class="activity__error" id="activityerror" hidden></p>
+          <p class="fine" id="activitykept" hidden></p>
+          <pre id="log" class="log" tabindex="0" aria-label="Log"></pre>
+          <div class="under"><button type="button" class="btn btn--quiet btn--small" id="clearlog">Clear the view</button></div></details></div>
       </div>
-    </div>
-    <div id="report" class="report"></div>
-  </div>
-  <div class="card" id="drillcard" hidden>
-    <h2>Rows <span class="muted" id="drillcount"></span></h2>
-    <div id="drill"></div>
-  </div>
-  <div class="card" id="pairwisecard" hidden>
-    <h2>Pairwise</h2>
-    <div id="pairwise" class="report"></div>
-  </div>
-</section>
-
-<!-- ================= Models ================= -->
-<section id="tab-models" class="tab">
-  <div class="grid2">
-    <div class="card">
-      <h2>Providers</h2>
-      <table class="list" id="provedit"><thead><tr><th>name</th><th>type</th><th>endpoint</th><th>key env</th><th></th></tr></thead><tbody></tbody></table>
-      <details><summary>Add / update provider</summary>
-        <form id="provform" class="form">
-          <label>name <input name="name" required placeholder="deepseek"></label>
-          <label>type <select name="type"><option value="openai">openai (any OpenAI-compatible API)</option><option value="lmstudio">lmstudio (managed via lms CLI)</option><option value="studioforge">studioforge (llama.cpp multi-model)</option></select></label>
-          <label>base URL <input name="base_url" required placeholder="https://api.deepseek.com/v1"></label>
-          <label>API key env var <input name="api_key_env" placeholder="DEEPSEEK_API_KEY"></label>
-          <label>literal key (local servers only) <input name="api_key" type="password" autocomplete="off" placeholder="lm-studio; when editing, empty keeps the current one"></label>
-          <label>concurrency <input name="concurrency" type="number" min="1" max="32" placeholder="automatic; when editing, empty keeps the current setting"></label>
-          <label>extra headers (JSON) <input name="headers" placeholder='{"HTTP-Referer": "..."}; when editing, empty keeps the current ones'></label>
-          <div class="row"><button class="primary">Save provider</button><button type="button" id="provtest">Test connection</button></div>
-          <div id="provtestout" class="muted"></div>
-        </form>
-      </details>
-    </div>
-    <div class="card">
-      <h2>Models</h2>
-      <table class="list" id="modeledit"><thead><tr><th>on</th><th>name</th><th>provider</th><th>id</th><th>ctx</th><th>$/1M in/out</th><th></th></tr></thead><tbody></tbody></table>
-      <details open><summary>Add model</summary>
-        <form id="modelform" class="form">
-          <label>label <input name="name" required placeholder="deepseek-flash"></label>
-          <label>provider <select name="provider" id="modelprov"></select> <button type="button" class="small ghost" id="discover">discover models</button></label>
-          <label>model id <input name="model_id" required list="discovered" placeholder="deepseek-v4-flash"><datalist id="discovered"></datalist></label>
-          <label>context length <input name="context_length" type="number" value="32768"></label>
-          <label>price $/1M in <input name="price_in" type="number" step="0.001" placeholder="0.14"> out <input name="price_out" type="number" step="0.001" placeholder="0.28"></label>
-          <label>extra_body (JSON) <input name="extra_body" placeholder='{"reasoning_format": "deepseek"}'></label>
-          <label>tags <input name="tags" placeholder="remote, cheap"></label>
-          <div class="row"><button class="primary">Add model</button><button type="button" id="modeltest">Test model</button></div>
-          <div id="modeltestout" class="muted"></div>
-        </form>
-      </details>
-    </div>
-  </div>
-  <div class="card">
-    <h2>Judge candidates <span class="muted">(first available, not under test, wins — order matters)</span></h2>
-    <table class="list" id="judgeedit"><thead><tr><th>#</th><th>provider</th><th>model id</th><th>ctx</th><th>thinking</th><th></th></tr></thead><tbody></tbody></table>
-    <form id="judgeform" class="form inline">
-      <select name="provider" id="judgeprov"></select>
-      <input name="model_id" placeholder="model id" required>
-      <input name="context_length" type="number" placeholder="ctx" style="width:6em">
-      <label class="chk"><input type="checkbox" name="thinking"> thinking model</label>
-      <button class="primary small">Add candidate</button>
+      <aside class="run__side" aria-label="Your run">
+        <div class="card plan">
+          <h2>Your run</h2>
+          <dl id="plan"></dl>
+          <p class="plan__short" id="planshort"></p>
+          <p class="error" id="runerror" role="alert" hidden></p>
+          <button type="button" class="btn btn--primary btn--wide" id="startrun">Start benchmark</button>
+        </div>
+        <p class="fine" id="runhint"><code>bench45</code> is the current 4.5 test, <code>bench</code> the archived 4.1 test. This page asks the standard questions and grades them. A full 4.5 score also needs the role-play placements, the bonus packs and a price plan before you pay: use <code>crucibleforge all</code> for that.</p>
+      </aside>
     </form>
-  </div>
-</section>
+  </section>
 
-<!-- ================= Cases ================= -->
-<section id="tab-cases" class="tab">
-  <div class="card">
-    <div class="row between"><h2>Cases</h2>
-      <div class="row"><input id="casefilter" placeholder="filter…"><select id="casecat"><option value="">all categories</option></select></div></div>
-    <table class="list" id="caselist"><thead><tr><th>category</th><th>tier</th><th>grader</th><th>id</th><th>prompt</th></tr></thead><tbody></tbody></table>
-  </div>
-</section>
+  <!-- ================= Results ================= -->
+  <section id="page-results" class="page page--wide" hidden>
+    <div class="page__head"><div><h1>Results</h1><p class="sub" id="reportwhen"></p></div></div>
+    <div class="seg" role="tablist" aria-label="Results" id="restabs">
+      <button type="button" role="tab" id="tab-report" aria-controls="res-report" data-view="report">Report</button>
+      <button type="button" role="tab" id="tab-answers" aria-controls="res-answers" data-view="answers">Answers</button>
+      <button type="button" role="tab" id="tab-versus" aria-controls="res-versus" data-view="versus">Head to head</button>
+    </div>
+    <div role="tabpanel" id="res-report" aria-labelledby="tab-report">
+      <div id="report" class="report"></div>
+      <div class="under"><button type="button" class="btn btn--quiet btn--small" id="reportonly">Rebuild the report</button><a class="btn btn--quiet btn--small" href="/api/report.json" target="_blank" rel="noopener">Open as JSON</a></div>
+    </div>
+    <div role="tabpanel" id="res-answers" aria-labelledby="tab-answers" hidden>
+      <div class="filters"><label>Model <select id="drillmodel"></select></label><label class="inline"><input type="checkbox" role="switch" class="switch" id="drillfailed" checked> Failed only</label><span class="count" id="drillcount" role="status"></span></div>
+      <div id="drill"></div>
+    </div>
+    <div role="tabpanel" id="res-versus" aria-labelledby="tab-versus" hidden><div id="pairwise" class="report"></div></div>
+  </section>
+
+  <!-- ================= Questions ================= -->
+  <section id="page-questions" class="page page--mid" hidden>
+    <div class="page__head"><div><h1>Questions</h1><p class="sub">What the models are asked, and how each answer is marked.</p></div></div>
+    <div class="filters">
+      <label class="search"><span class="hidden">Search the questions</span><svg><use href="#i-search"/></svg><input id="casefilter" type="search" placeholder="Search the questions" autocomplete="off"></label>
+      <label><span class="hidden">Category</span><select id="casecat"><option value="">All categories</option></select></label>
+      <label><span class="hidden">Level</span><select id="caselevel"><option value="">All levels</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>
+      <span class="count" id="casecount" role="status"></span>
+    </div>
+    <details class="card more" id="casesummary"><summary><b>How many in each category</b><small id="casetotal"></small></summary>
+      <div class="scroll"><table class="table" id="casetable"><thead><tr><th scope="col">Category</th><th scope="col">Questions</th><th scope="col">Hard</th><th scope="col">In the quick check</th></tr></thead><tbody></tbody></table></div></details>
+    <div class="callout" id="casebuilding" hidden></div>
+    <div id="caselist"></div>
+  </section>
+
+  <!-- ================= Settings ================= -->
+  <section id="page-settings" class="page page--mid" hidden>
+    <div class="settings" id="settings">
+      <div class="settings__side">
+        <h1>Settings</h1>
+        <label class="search"><span class="hidden">Search settings</span><svg><use href="#i-search"/></svg><input id="setsearch" type="search" placeholder="Search settings" autocomplete="off"></label>
+        <nav class="settings__nav" id="setnav" aria-label="Settings"></nav>
+      </div>
+      <div class="settings__body" id="setbody"></div>
+    </div>
+  </section>
 </main>
-<div id="toast" class="toast" hidden></div>
-<script src="/static/app.js"></script>
+
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<dialog id="ask" class="small" aria-labelledby="ask-title"></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>

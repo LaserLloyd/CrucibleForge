@@ -396,6 +396,14 @@ pass one; open the printed URL once and a cookie carries it. State-changing
 calls are same-origin only. Without a token only `127.0.0.1` and `localhost` are answered: behind a proxy or
 another host name, set a token (`crucibleforge gui token rotate`, then restart the GUI).
 
+The page has five parts. **Overview** says which servers answer, what a run would use and what has results. **Run**
+picks the models and the test (`bench` is preselected; `bench45`, the program's default, is marked) and shows what will
+be asked, and by which judge it is graded, before **Start benchmark**.
+**Results** holds the report, the stored answers and the head-to-head ranking. **Questions** lists every question.
+**Settings** holds the servers (`providers:` in `models.yaml`), the models with their prices, the judges, and where
+the files are. It follows the system's light or dark setting. The bonus questions are generated from a seed, which takes
+a minute or two for all of them, so **Questions** names them first and builds them only when asked.
+
 A run or judge job started in the GUI is a background thread that holds the results folder's write lock, like the
 CLI's writing commands; **Stop** finishes the in-flight case. The GUI runs the standard questions, the judge and
 the report. It does not resume: a second Start generates every selected question again. It does not place role-play sessions on their ladders, run the bonus packs, price a plan or set a spend

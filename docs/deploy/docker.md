@@ -95,7 +95,7 @@ rewrites the template's local providers:
   `http://host.docker.internal:PORT`
 
 An existing `/data/models.yaml` is never touched. To change a provider later,
-edit it in the GUI (Providers), or replace the file in the volume:
+edit it in the GUI (Settings, Servers), or replace the file in the volume:
 
 ```bash
 docker compose -f deploy/compose/compose.yml cp app:/data/models.yaml ./models.yaml   # copy out

@@ -97,7 +97,7 @@ docker compose run --rm -T crucibleforge cat /data/models.yaml > models.yaml
 docker compose run --rm -T -v "$PWD/models.yaml:/in.yaml:ro" crucibleforge cp /in.yaml /data/models.yaml
 ```
 
-(On Podman with SELinux write `:ro,Z`.) The GUI's Providers / Models pages edit
+(On Podman with SELinux write `:ro,Z`.) The GUI's Settings page edits
 the same file. `models.example.yaml` documents every option. A local model
 entry looks like:
 

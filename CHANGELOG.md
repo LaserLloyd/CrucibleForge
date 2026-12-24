@@ -24,6 +24,22 @@ the bonus fix below (it adds a function to `totals45.py`).
   profile cannot be read keeps the existing board. In the container image, `cf-jail` hands the scratch folder over by
   descriptor: a leftover graded program could swap in a link and have any file made writable. `run --fresh` archives only after the checks pass.
 
+- **The control page is redesigned.** Five plain parts (Overview, Run, Results, Questions, Settings), a light and a
+  dark look that follow the system, a phone layout that no longer cuts off its buttons, keyboard use and visible focus
+  throughout, and errors that stay beside the thing they are about. Settings has one section each for servers, models,
+  judges and files, with a search; a model's price, context and extra request settings can be edited in place. A
+  server type set by hand in `models.yaml` survives an edit on the page (it was changed to `openai`). Run lists only
+  the chosen test's categories and shows how many questions a run asks, with the chained ones, and the judge that test
+  names. It still preselects `bench` (33 questions); `bench45` (235 or more), what a bare command runs, is marked as
+  the program's default. The page opens in about a second instead of a minute or more, because it no longer builds
+  every generated bonus question first: `/api/state` counts them unbuilt (so its `cases.*.hard` leaves them out) and
+  gains `default_profile` and, per profile, `asked`, `chains` and `judge`; `/api/cases?quick=1` names them without
+  building. An edit of a price keeps the entry's other price settings (`cache_read`, `basis`), an emptied context
+  length goes back to the default, and moving or removing a fallback judge keeps the settings of the others (name,
+  price, `extra_body`; they were dropped). A run ended with **Stop** reads as stopped, with what is kept, and not as a
+  failure (the job in `/api/state` and `/api/log` gains `stopped`). Other addresses, the token and the same-origin
+  checks are unchanged.
+
 - **Bonus counted unrounded.** The Code and Chat bonus is the pack points earned: the card's value minus its standard
   value (`totals45.ladder_step_points`), not the section score rounded to 0.1 minus the standard. The rounded
   figure put up to 0.05 per section into the totals and the rank, including a bonus on rows with no pack point, which

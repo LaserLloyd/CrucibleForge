@@ -1,347 +1,658 @@
-/* CrucibleForge GUI — vanilla JS, no dependencies. */
+/* CrucibleForge control page: vanilla JS, no dependencies.
+   Everything that comes from the registry, a model or a log is put in the page as text (h() never parses markup).
+   The two exceptions are the report and the comparison, which the server renders and escapes (gui/markdown.py). */
 (() => {
   "use strict";
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  let STATE = null;
-  let logSeq = 0;
-  let lastJobRunning = false;
 
-  // ---------------------------------------------------------------- http
-  async function api(path, opts = {}) {
-    const init = { method: opts.method || "GET", headers: {} };
-    if (opts.body !== undefined) {
-      init.method = "POST";
-      init.headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(opts.body);
+  // ---------------------------------------------------------------- building
+  /** h("div", {class, onclick, "data-x", value, ...}, ...children): strings become text nodes, null and false are left out. */
+  function h(tag, props, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else if (k === "value" || k === "checked" || k === "disabled" || k === "open") node[k] = v;
+      else node.setAttribute(k, v === true ? "" : v);
     }
-    const r = await fetch(path, init);
+    node.append(...kids.flat(9).filter(k => k !== null && k !== undefined && k !== false));
+    return node;
+  }
+  function icon(name) {
+    const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), use = document.createElementNS(ns, "use");
+    use.setAttribute("href", "#i-" + name); svg.setAttribute("aria-hidden", "true"); svg.append(use);
+    return svg;
+  }
+  const text = (title, ...lines) => h("span", { class: "row__text" }, h("b", {}, title), lines.filter(Boolean).map(l => h("small", {}, l)));
+  /** A message, with the `commands` in it set as code. */
+  const said = m => String(m || "").split("`").map((part, i) => (i % 2 ? h("code", {}, part) : part));
+  const card = (...rows) => h("div", { class: "card" }, rows);
+  const btn = (label, onclick, cls = "", props = {}) => h("button", { type: "button", class: ("btn " + cls).trim(), onclick, ...props }, label);
+  /** Remember which control in a box has the keyboard; the function it returns gives the focus to its successor. */
+  function hold(box) {
+    const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    return () => { if (key) $$("[data-key]", box).find(e => e.dataset.key === key)?.focus({ preventScroll: true }); };
+  }
+  /** Fill a box again without losing the keyboard's place. */
+  function fill(box, ...kids) { const back = hold(box); box.replaceChildren(...kids.flat(9).filter(Boolean)); back(); }
+
+  // ---------------------------------------------------------------- words
+  const CATEGORY = { perf: "Speed", rp: "Role-play", nsfw: "NSFW", coding: "Programs", tooluse: "Tool use", instruct: "Following instructions",
+    reasoning: "Reasoning", math: "Math", steer: "Steering", overrefusal: "Over-refusal", longctx: "Long context", planning: "Planning",
+    codeagent: "Code agent", codeagent_long: "Code agent, long", codebank: "Code bank", codebank_long: "Code bank, long", rpdeep: "Deep role-play", story: "Stories" };
+  const KIND = { openai: "OpenAI-compatible", lmstudio: "LM Studio", studioforge: "StudioForge" };
+  const JOBS = { run: ["Benchmark running", "Benchmark finished", "The benchmark"], judge: ["Judge is grading", "Grading finished", "Grading"],
+    pairwise: ["Comparing models", "Comparison finished", "The comparison"] };
+  const cat = c => CATEGORY[c] || c;
+  const level = l => l ? l[0].toUpperCase() + l.slice(1) : "";
+  const count = (n, one, many = one + "s") => `${Number(n).toLocaleString("en")} ${n === 1 ? one : many}`;
+  const tokens = n => n ? `${Number(n).toLocaleString("en")} tokens` : "";
+  const dollars = n => "$" + Number(n || 0).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+  const price = p => p ? (p.input || p.output ? `${dollars(p.input)} in, ${dollars(p.output)} out per million tokens` : "free") : "";
+  function ago(seconds) {
+    const past = Math.max(0, Date.now() / 1000 - seconds);
+    for (const [size, unit] of [[86400, "day"], [3600, "hour"], [60, "minute"]]) if (past >= size) return `${count(Math.floor(past / size), unit)} ago`;
+    return "just now";
+  }
+
+  // ---------------------------------------------------------------- server
+  async function api(path, body) {
+    const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    let r;
+    try { r = await fetch(path, init); } catch (e) { throw new Error("CrucibleForge is not answering. Is it still running?"); }
     let data = null;
-    try { data = await r.json(); } catch (e) { data = { error: "bad response" }; }
-    if (!r.ok) throw new Error(data.error || (r.status + " " + r.statusText));
+    try { data = await r.json(); } catch (e) { data = { error: "The answer could not be read." }; }
+    if (r.status === 401) throw new Error("This page needs the access token. Open the address that `crucibleforge gui` printed, or run `crucibleforge gui token show`.");
+    if (!r.ok) throw new Error((data.error || `${r.status} ${r.statusText}`).replace(/^bad request: /, ""));
     return data;
   }
-  function toast(msg, err = false) {
+  function toast(msg, bad = false) {
     const t = $("#toast");
-    t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
-    clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, err ? 7000 : 3500);
+    t.replaceChildren(...said(msg)); t.classList.toggle("err", bad); t.hidden = false;
+    clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, bad ? 9000 : 3500);
   }
-  const guarded = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
-
-  // ---------------------------------------------------------------- tabs
-  $$("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
-  function showTab(name) {
-    $$("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
-    $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + name));
-    location.hash = name;
-    if (name === "results") loadReport();
-    if (name === "cases") loadCases();
+  const guarded = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
+  /** Run fn with the button busy, so a slow answer is not taken for a dead button. */
+  async function busy(button, word, fn) {
+    const label = button.textContent;
+    button.disabled = true; button.textContent = word;
+    try { return await fn(); } finally { button.disabled = false; button.textContent = label; }
   }
 
-  // --------------------------------------------------------------- state
+  // ---------------------------------------------------------------- state
+  let STATE = null;
+  // The test that is chosen when the page opens: the short one, as before. The program's own default is STATE.default_profile.
+  const FIRST_TEST = "bench";
+  const usable = () => (STATE.profiles || []).filter(p => p.categories);
+  const firstTest = () => usable().find(p => p.name === FIRST_TEST) || usable().find(p => p.name === STATE.default_profile) || usable()[0] || {};
+  /** A test names its judge as an entry or as a plain name; one that names none is graded by the fallback judges. */
+  const judgeName = j => (j && j.model_id) || j || "";
   async function refresh() {
     STATE = await api("/api/state");
-    $("#revision").textContent = STATE.revision;
-    $("#paths").textContent = `config: ${STATE.config_path} · results: ${STATE.results_dir}` +
-      (STATE.legacy ? " · (v2 registry auto-upgraded — run `crucibleforge config --upgrade`)" : "");
-    renderDash(); renderRunForm(); renderModelsTab();
+    $("#problem").hidden = true;
+    renderOverview(); renderRun(); renderSettings(); renderDrillModels();
     updateJob(STATE.job);
   }
-
-  function pill(alive) {
-    if (alive === true) return `<span class="pill up">UP</span>`;
-    if (alive === false) return `<span class="pill down">DOWN</span>`;
-    return `<span class="pill unk">?</span>`;
+  function showProblem(title, detail, retry) {
+    $("#problem").replaceChildren(h("b", {}, title), detail ? h("p", {}, said(detail)) : "", retry ? btn("Try again", retry) : "");
+    $("#problem").hidden = false;
+  }
+  async function boot() {
+    try { await refresh(); } catch (e) { showProblem("The page could not load its data.", e.message, boot); $("#ov-lead").textContent = "Not available"; return; }
+    api("/api/providers").then(refresh).catch(() => {});
   }
 
-  function renderDash() {
-    const pt = $("#provtable tbody");
-    pt.innerHTML = STATE.providers.map(p => p.error
-      ? `<tr><td>${esc(p.name)}</td><td colspan=4 class="mono">${esc(p.error)}</td></tr>`
-      : `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.type)}</td><td class="mono">${esc(p.base_url)}</td>
-         <td class="mono">${p.api_key_env ? esc("$" + p.api_key_env) + (p.key_set ? " ✓" : ' <span class="pill down">not set</span>') : "—"}</td>
-         <td>${pill(p.alive)}</td></tr>`).join("");
-    const j = STATE.judge;
-    const bj = STATE.bench_judge;
-    const benchLine = bj && typeof bj === "object"
-      ? `<div>benchmark judge (bench profile — used for Run and Judge unless you pick one): <span class="mono">${esc(bj.model_id)}</span> <span class="muted">@ ${esc(bj.provider)}</span></div><div class="muted">fallback candidates:</div>`
-      : "";
-    $("#judgeinfo").innerHTML = benchLine + ((j.candidates || []).length
-      ? `<ol style="margin:.2rem 0 .2rem 1.2rem">${j.candidates.map(c => `<li class="mono">${esc(c.model_id)} <span class="muted">@ ${esc(c.provider)}${c.thinking ? " · thinking" : ""}</span></li>`).join("")}</ol>
-         <span class="muted">temperature ${j.temperature ?? 0.1} · samples ${j.samples ?? 1} · max_tokens ${j.max_tokens ?? "-"}</span>`
-      : `<span class="pill down">no judge candidates</span> — add one on the Models tab.`);
-    const ct = $("#casetable tbody");
-    ct.innerHTML = Object.entries(STATE.cases).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v.total}</td><td>${v.hard}</td><td>${v.smoke}</td></tr>`).join("") +
-      `<tr><th>total</th><th>${STATE.n_cases}</th><th>${Object.values(STATE.cases).reduce((a, v) => a + v.hard, 0)}</th><th>${Object.values(STATE.cases).reduce((a, v) => a + v.smoke, 0)}</th></tr>`;
-    const mt = $("#dashmodels tbody");
-    mt.innerHTML = STATE.models.map(m => `<tr class="${m.enabled ? "" : "muted"}"><td><b>${esc(m.name)}</b>${m.enabled ? "" : " (off)"}</td><td>${esc(m.provider)}</td>
-      <td class="mono">${esc(m.model_id)}</td><td class="mono">${m.context_length ?? ""}</td>
-      <td class="mono">${m.price ? `${m.price.input}/${m.price.output}` : "—"}</td>
-      <td>${STATE.results_models.includes(m.name) ? `<a href="#" data-drill="${esc(m.name)}">rows</a>` : "—"}</td></tr>`).join("");
-    $$("[data-drill]", mt).forEach(a => a.addEventListener("click", (e) => { e.preventDefault(); showTab("results"); $("#drillmodel").value = a.dataset.drill; drill(); }));
+  // ---------------------------------------------------------------- pages
+  // Addresses: #overview #run #results/answers #questions #settings/models. The old ones (#dash, #cases, #models) still work.
+  const OLD = { dash: "overview", cases: "questions", models: "settings/models" };
+  const TITLES = { overview: "Overview", run: "Run", results: "Results", questions: "Questions", settings: "Settings" };
+  function route() {
+    const hash = location.hash.slice(1), [page, sub] = (OLD[hash] || hash || "overview").split("/");
+    if (!TITLES[page]) { location.replace("#overview"); return; }
+    $$(".page").forEach(p => { p.hidden = p.id !== "page-" + page; });
+    $$("#nav a").forEach(a => { if (a.dataset.page === page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    document.title = `${TITLES[page]} · CrucibleForge`;
+    if (page === "run") toEnd();                    // lines came in while another page was open
+    if (page === "results") showResults(sub || "report");
+    if (page === "questions") loadCases();
+    if (page === "settings") showSetting(sub);
+    if (route.last !== page) scrollTo(0, 0);
+    route.last = page;
+  }
+  addEventListener("hashchange", route);
+  $("#skip").addEventListener("click", () => $("#main").focus());
+
+  // ---------------------------------------------------------------- overview
+  const STATES = { up: ["ok", "ok", "Answers"], down: ["bad", "bad", "No answer"], unknown: ["", "unknown", "Not checked yet"], checking: ["", "unknown", "Checking"] };
+  const badge = (tone, glyph, word) => h("span", { class: "state" + (tone ? " state--" + tone : "") }, icon(glyph), word);
+  const serverState = p => badge(...(p.error ? ["bad", "bad", "Not set up right"] : STATES[p.alive === true ? "up" : p.alive === false ? "down" : "unknown"]));
+  const keyLine = p => p.api_key_env ? (p.key_set ? `Key from $${p.api_key_env}` : null) : null;
+  const keyMissing = p => p.api_key_env && !p.key_set ? h("span", { class: "error" }, `$${p.api_key_env} is not set. Set it where CrucibleForge runs, then restart CrucibleForge.`) : null;
+
+  function renderOverview() {
+    const on = STATE.models.filter(m => m.enabled), up = STATE.providers.filter(p => p.alive === true).length, known = STATE.providers.some(p => p.alive !== null && p.alive !== undefined);
+    const go = $("#ov-go"), lead = $("#ov-lead");
+    const step = !STATE.providers.length ? ["Start by adding the server that runs your models.", "Add a server", "#settings/servers"]
+      : !STATE.models.length ? ["Next, add a model to test.", "Add a model", "#settings/models"]
+      : [known && !up ? "No server answers yet. Start one, then check again." : `${count(on.length, "model")} on, ${known ? `${up} of ${count(STATE.providers.length, "server")} answering` : "servers not checked yet"}.`, "Set up a run", "#run"];
+    lead.textContent = step[0]; go.textContent = step[1]; go.setAttribute("href", step[2]);
+
+    const test = firstTest(), judge = test.judge, first = (STATE.judge.candidates || [])[0];
+    const check = btn("Check again", () => busy(check, "Checking", guarded(async () => { await api("/api/providers?refresh=1"); await refresh(); })), "btn--quiet btn--small", { "data-key": "recheck", id: "refreshprov" });
+    const servers = STATE.providers.length ? card(STATE.providers.map(p => h("div", { class: "row row--keep" },
+      text(p.name, p.error ? h("span", { class: "error" }, p.error) : h("span", { class: "mono" }, p.base_url), keyMissing(p)), serverState(p))))
+      : card(h("div", { class: "empty" }, h("b", {}, "No server yet"), "A server is the program or service that runs your models, such as LM Studio or a hosted API."));
+    const judgeRow = judge
+      ? text("Judge", h("span", { class: "mono" }, judgeName(judge)), `${judge.provider ? `On ${judge.provider}. ` : ""}The test ${test.name} names it, and only its marks count on that board.`)
+      : first ? text("Judge", h("span", { class: "mono" }, first.model_id), `On ${first.provider}.`) : text("Judge", h("span", { class: "error" }, "None yet. Open answers cannot be graded without one."));
+    const results = STATE.results_models.length ? card(STATE.results_models.map(name => h("div", { class: "row row--keep" }, text(name),
+      h("a", { class: "btn btn--quiet btn--small", href: "#results/answers", onclick: () => { drill.model = name; }, "aria-label": `Answers of ${name}` }, "See answers"))))
+      : card(h("div", { class: "empty" }, h("b", {}, "No results yet"), "Models you have run show up here."));
+    fill($("#ov-body"),
+      h("section", { class: "group" }, h("div", { class: "group__head" }, h("h2", {}, "Servers"), STATE.providers.length ? check : null), servers),
+      h("section", { class: "group" }, h("div", { class: "group__head" }, h("h2", {}, "What a run uses")), card(
+        h("div", { class: "row row--keep" }, text("Models", on.length ? on.map(m => m.name).join(", ") : "None is on"), h("a", { class: "btn btn--quiet btn--small", href: "#settings/models", "aria-label": "Change the models" }, "Change")),
+        h("div", { class: "row row--keep" }, judgeRow, h("a", { class: "btn btn--quiet btn--small", href: "#settings/judges", "aria-label": "Change the judges" }, "Change")))),
+      h("section", { class: "group" }, h("div", { class: "group__head" }, h("h2", {}, "Results"), STATE.report_exists ? h("a", { class: "btn btn--quiet btn--small", href: "#results" }, "Open the report") : null), results));
   }
 
-  // ------------------------------------------------------------ providers
-  $("#refreshprov").addEventListener("click", guarded(async () => {
-    $("#refreshprov").disabled = true;
-    try { await api("/api/providers?refresh=1"); await refresh(); } finally { $("#refreshprov").disabled = false; }
-  }));
+  // ---------------------------------------------------------------- run
+  const LEVELS = ["easy", "medium", "hard"];
+  const pick = { models: null, profile: null, cats: null, levels: new Set(LEVELS) };
+  const profile = () => (STATE.profiles || []).find(p => p.name === pick.profile);
+  const toggle = (set, value, on) => { if (on) set.add(value); else set.delete(value); renderPlan(); };
 
-  // -------------------------------------------------------------- run tab
-  function renderRunForm() {
-    const rm = $("#runmodels");
-    const prev = new Set($$("input", rm).filter(i => i.checked).map(i => i.value));
-    rm.innerHTML = STATE.models.map(m => `<label class="chk"><input type="checkbox" name="model" value="${esc(m.name)}" ${prev.size ? (prev.has(m.name) ? "checked" : "") : (m.enabled ? "checked" : "")}>
-      ${esc(m.name)} <span class="sub">${esc(m.provider)}</span></label>`).join("");
-    const rc = $("#runcats");
-    const prevc = new Set($$("input", rc).filter(i => i.checked).map(i => i.value));
-    rc.innerHTML = STATE.categories.map(c => `<label class="chk"><input type="checkbox" name="cat" value="${esc(c)}" ${prevc.size ? (prevc.has(c) ? "checked" : "") : "checked"}>
-      ${esc(c)} <span class="sub">${STATE.cases[c]?.total ?? 0}</span></label>`).join("");
-    const ps = $("#profilesel"); const pcur = ps.value;
-    // one benchmark (bench); the category boxes below only narrow it
-    ps.innerHTML = (STATE.profiles || []).map(p => `<option value="${esc(p.name)}">${esc(p.name)} — ${p.n_cases} cases</option>`).join("");
-    ps.value = pcur || "bench";
-    ps.onchange = () => { const p = (STATE.profiles || []).find(x => x.name === ps.value);
-      $("#profilehint").textContent = p ? p.description : "";
-      if (p) { $$("#runcats input").forEach(i => i.checked = p.categories.includes(i.value)); } };
-    const js = $("#judgesel"); const cur = js.value;
-    js.innerHTML = `<option value="">the bench profile's judge</option>` +
-      (STATE.judge.candidates || []).map(c => `<option value="${esc(c.provider + ":" + c.model_id)}">${esc(c.model_id)} @ ${esc(c.provider)}</option>`).join("");
-    js.value = cur;
-    $("#samples").value = STATE.judge.samples ?? 1;
-    const dm = $("#drillmodel"); const dcur = dm.value;
-    dm.innerHTML = `<option value="">drill-down: pick a model…</option>` + STATE.results_models.map(m => `<option>${esc(m)}</option>`).join("");
-    dm.value = dcur;
+  function renderRun() {
+    const names = new Set(STATE.models.map(m => m.name));
+    pick.models = pick.models ? new Set([...pick.models].filter(n => names.has(n))) : new Set(STATE.models.filter(m => m.enabled).map(m => m.name));
+    if (!usable().some(p => p.name === pick.profile)) { pick.profile = firstTest().name || null; pick.cats = null; }
+    fill($("#runmodels"), STATE.models.length ? STATE.models.map(m => {
+      const p = STATE.providers.find(x => x.name === m.provider) || {};
+      return h("label", { class: "row row--pick" }, h("input", { type: "checkbox", name: "model", value: m.name, checked: pick.models.has(m.name), "data-key": "m:" + m.name, onchange: e => toggle(pick.models, m.name, e.target.checked) }),
+        text(m.name, `On ${m.provider}${m.enabled ? "" : ", switched off in Settings"}`), p.alive === false ? serverState(p) : null);
+    }) : h("div", { class: "empty" }, h("b", {}, "No model yet"), "Add the models you want to test.", h("br"), h("a", { class: "btn", href: "#settings/models" }, "Add a model")));
+    fill($("#runprofiles"), (STATE.profiles || []).map(p => h("label", { class: "row row--pick" },
+      h("input", { type: "radio", name: "profile", value: p.name, checked: p.name === pick.profile, disabled: !p.categories, "data-key": "p:" + p.name, onchange: () => { pick.profile = p.name; pick.cats = null; renderNarrow(); renderPlan(); } }),
+      h("span", { class: "row__text" }, h("b", {}, p.name, p.name === STATE.default_profile ? h("span", { class: "tag" }, "The program's default") : null), h("small", {}, p.description), p.categories ? h("small", {}, sizeOf(p)) : null))));
+    const js = $("#judgesel"), was = js.value;
+    js.replaceChildren(h("option", { value: "" }, "The test's own judge"), ...(STATE.judge.candidates || []).map(c => h("option", { value: `${c.provider}:${c.model_id}` }, `${c.model_id} on ${c.provider}`)));
+    js.value = was; if (js.selectedIndex < 0) js.value = "";
+    if (!$("#samples").dataset.touched) $("#samples").value = STATE.judge.samples ?? 1;
+    renderNarrow(); renderPlan();
   }
-  $("#selall").addEventListener("click", () => $$("#runmodels input").forEach(i => { i.checked = STATE.models.find(m => m.name === i.value)?.enabled; }));
-  $("#selnone").addEventListener("click", () => $$("#runmodels input").forEach(i => i.checked = false));
+  /** How much a test asks. A chain counts once and asks one question or several, so its test says "or more". */
+  function sizeOf(p, cats = p.categories, quick = false) {
+    if (quick) return "A few questions";
+    const n = cats.reduce((sum, c) => sum + (p.asked[c] || 0), 0);
+    return p.chains ? `${n.toLocaleString("en")} questions or more` : count(n, "question");
+  }
+  function renderNarrow() {
+    const cats = (profile() || {}).categories || [];
+    if (!pick.cats) pick.cats = new Set(cats);
+    const chip = (kind, set, value, label) => h("label", { class: "chip" }, h("input", { type: "checkbox", name: kind, value, checked: set.has(value), "data-key": kind + ":" + value, onchange: e => toggle(set, value, e.target.checked) }), label);
+    fill($("#runcats"), cats.map(c => chip("cat", pick.cats, c, cat(c))));
+    fill($("#rundiffs"), LEVELS.map(l => chip("diff", pick.levels, l, level(l))));
+  }
+  const allCats = () => pick.cats.size === ((profile() || {}).categories || []).length;
+  const narrowed = () => !allCats() || pick.levels.size < LEVELS.length;
+  function renderPlan() {
+    const p = profile(), quick = $("#smoke").checked, cats = [...pick.cats];
+    const fallback = "The first fallback judge that answers", chosen = $("#judgesel").value, judge = chosen || judgeName((p || {}).judge) || fallback;
+    const which = (cats.length === 1 ? cat(cats[0]) : allCats() ? "All categories" : count(cats.length, "category", "categories")) + (pick.levels.size < LEVELS.length ? `, ${[...pick.levels].sort((a, b) => LEVELS.indexOf(a) - LEVELS.indexOf(b)).join(" and ") || "no level"}` : "");
+    $("#narrowsum").textContent = narrowed() ? which : "All categories and levels";
+    const size = !p ? "" : (pick.levels.size < LEVELS.length && !quick ? "Part of " : "") + sizeOf(p, cats, quick);
+    const rows = [["Models", pick.models.size ? [...pick.models].join(", ") : "None chosen"], ["Test", p ? p.name : "None"], ["For each model", size], ["Which", which],
+      ["Judge", $("#thenjudge").checked ? judge : "Not in this run"]];
+    if ($("#fresh").checked) rows.push(["Stored answers", "Archived first"]);
+    $("#plan").replaceChildren(...rows.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
+    const small = s => s[0].toLowerCase() + s.slice(1);
+    $("#planshort").replaceChildren(h("span", {}, `${pick.models.size ? count(pick.models.size, "model") : "No model chosen"}, ${p ? `${p.name}, ${small(size)}${pick.models.size > 1 ? " each" : ""}` : "no test"}`),
+      h("span", {}, $("#thenjudge").checked ? `Judge: ${judge.split("/").pop()}` : "No judge in this run"));
+    // stored answers are graded by the default test's judge, whichever test is chosen above
+    $("#gradejudge").textContent = chosen || judgeName(STATE.bench_judge) || small(fallback);
+    // the server refuses 'fresh' with a part of the questions, because it archives the whole result set
+    $("#fresh").disabled = narrowed(); if (narrowed()) $("#fresh").checked = false;
+    $("#freshhint").textContent = narrowed() ? "Not with narrowed questions, because it archives all of a model's answers." : "Archives the stored answers of the chosen models first.";
+    runError("");
+  }
+  for (const id of ["smoke", "thenjudge", "fresh", "nolink", "judgesel"]) $("#" + id).addEventListener("change", renderPlan);
+  $("#samples").addEventListener("input", e => { e.target.dataset.touched = "1"; });
+  $("#runform").addEventListener("submit", e => e.preventDefault());
+  $("#selall").addEventListener("click", () => { pick.models = null; renderRun(); });
+  $("#selnone").addEventListener("click", () => { pick.models = new Set(); renderRun(); });
 
-  function runSelection() {
-    return {
-      models: $$("#runmodels input:checked").map(i => i.value),
-      categories: $$("#runcats input:checked").map(i => i.value),
-      difficulty: $$("input[name=diff]:checked").map(i => i.value),
-      profile: $("#profilesel").value || null,
-      smoke: $("#smoke").checked, fresh: $("#fresh").checked,
-      then_judge: $("#thenjudge").checked, no_link_check: $("#nolink").checked,
-      judge: $("#judgesel").value || null,
-      samples: parseInt($("#samples").value || "1", 10),
-    };
+  function runError(message) {
+    const out = $("#runerror"); out.hidden = !message;
+    out.replaceChildren(...said(message));
+    if (/no price is set/.test(message)) out.append(" ", h("a", { href: "#settings/models" }, "Set the price"));
   }
-  $("#startrun").addEventListener("click", guarded(async () => {
+  const runSelection = () => ({
+    models: STATE.models.map(m => m.name).filter(n => pick.models.has(n)), categories: [...pick.cats],
+    // all three levels are sent as no filter: a filter makes the server build every generated question before it answers
+    difficulty: pick.levels.size === LEVELS.length ? [] : LEVELS.filter(l => pick.levels.has(l)), profile: pick.profile,
+    smoke: $("#smoke").checked, fresh: $("#fresh").checked, then_judge: $("#thenjudge").checked, no_link_check: $("#nolink").checked,
+    judge: $("#judgesel").value || null, samples: Math.min(7, Math.max(1, parseInt($("#samples").value || "1", 10) || 1)),
+  });
+  /** Send a job; what the server refuses is shown beside the button until the choice changes. */
+  const job = fn => async e => {
+    const b = e.currentTarget; if (!STATE || starting) return;
+    runError(""); starting = true; updateJob(jobIs);
+    try { await busy(b, "Starting", fn); } catch (err) { runError(err.message); $("#runerror").scrollIntoView({ block: "nearest" }); }
+    starting = false;
+    updateJob(jobIs);
+  };
+  $("#startrun").addEventListener("click", job(async () => {
     const sel = runSelection();
-    if (!sel.models.length) throw new Error("select at least one model");
-    if (!sel.categories.length) throw new Error("select at least one category");
-    if (sel.fresh && !confirm("Fresh run: archive prior transcripts for the selected models?")) return;
+    if (!sel.models.length) throw new Error("Choose at least one model.");
+    if (!sel.categories.length) throw new Error("Choose at least one category under Narrow the questions.");
+    if (!pick.levels.size) throw new Error("Choose at least one level under Narrow the questions.");
     const again = sel.models.filter(m => STATE.results_models.includes(m));
-    if (again.length && !sel.fresh && !confirm(`${again.join(", ")}: replies are already stored. Starting here generates ` +
-      "every selected question again, and a hosted model is paid again. To continue a stopped run, use `crucibleforge all` " +
-      "instead. Generate again?")) return;
-    const r = await api("/api/run", { body: sel });
-    toast(`started: ${r.models.length} model(s) × ${r.n_cases} cases`);
-    updateJob(r.job);
+    if (sel.fresh && !await ask("Archive the stored answers?", `The stored answers of ${sel.models.join(", ")} are archived, then every question is asked again. A hosted model is paid again.`, "Archive and start")) return;
+    if (again.length && !sel.fresh && !await ask("Ask every question again?", `Answers of ${again.join(", ")} are already stored. A run from this page asks every chosen question again, and a hosted model is paid again. To continue a stopped run, use \`crucibleforge all\` instead.`, "Ask again")) return;
+    const r = await api("/api/run", sel);
+    toast(`Started: ${count(r.models.length, "model")}, ${count(r.n_cases, "question")} each`); updateJob(r.job, true);
   }));
-  $("#judgeonly").addEventListener("click", guarded(async () => {
+  $("#judgeonly").addEventListener("click", job(async () => {
     const sel = runSelection();
-    const r = await api("/api/judge", { body: { models: sel.models, samples: sel.samples, judge: sel.judge } });
-    toast("judging pending rows"); updateJob(r.job);
+    if (!sel.models.length) throw new Error("Choose at least one model to grade.");      // the server takes none for all of them
+    const r = await api("/api/judge", { models: sel.models, samples: sel.samples, judge: sel.judge });
+    toast("The judge has started"); updateJob(r.job, true);
   }));
-  $("#reportonly").addEventListener("click", guarded(async () => {
-    await api("/api/report", { body: {} }); toast("report re-rendered"); showTab("results");
-  }));
-  $("#pairwisebtn").addEventListener("click", guarded(async () => {
+  $("#pairwisebtn").addEventListener("click", job(async () => {
     const sel = runSelection();
-    if (sel.models.length < 2) throw new Error("pairwise needs 2+ models selected");
-    const cats = sel.categories.filter(c => c === "rp" || c === "nsfw");
-    const r = await api("/api/pairwise", { body: { models: sel.models, categories: cats.length ? cats : ["rp", "nsfw", "story"], judge: sel.judge } });
-    toast("pairwise started"); updateJob(r.job);
+    if (sel.models.length < 2) throw new Error("Choose at least two models to compare.");
+    const cats = allCats() ? ["rp", "nsfw"] : sel.categories.filter(c => c === "rp" || c === "nsfw");
+    const r = await api("/api/pairwise", { models: sel.models, categories: cats.length ? cats : ["rp", "nsfw", "story"], judge: sel.judge });
+    toast("The comparison has started"); updateJob(r.job, true);
   }));
-  $("#stopbtn").addEventListener("click", guarded(async () => { await api("/api/stop", { body: {} }); toast("stop requested — finishing in-flight case"); }));
-  $("#clearlog").addEventListener("click", () => { $("#log").textContent = ""; });
+  $("#stopbtn").addEventListener("click", guarded(async () => { updateJob((await api("/api/stop", {})).job); toast("Stopping after the current question"); }));
+  $("#clearlog").addEventListener("click", () => { $("#log").replaceChildren(); });
 
-  // ---------------------------------------------------------- job + log
-  function updateJob(job) {
-    const dot = $("#jobdot"), txt = $("#jobtext"), stop = $("#stopbtn");
-    if (!job) return;
-    if (job.running) {
-      dot.className = "dot running"; txt.textContent = `${job.kind} running…`; stop.hidden = false;
-      $("#startrun").disabled = true;
-    } else {
-      $("#startrun").disabled = false; stop.hidden = true;
-      // a run whose model failed or was stopped ends without a job error: say which model and why, not "finished"
-      const bad = Object.entries((job.result && job.result.run) || {}).filter(([, s]) => s && s.failed)
-        .map(([label, s]) => `${label}: ${s.error || "failed"}`);
-      if (job.result && job.result.stopped) bad.push(`stopped ${job.result.stopped}`);
-      if (!job.error && bad.length) job.error = bad.join("; ").slice(0, 300);
-      if (job.error) { dot.className = "dot error"; txt.textContent = `${job.kind}: ${job.error}`; }
-      else if (job.kind) { dot.className = "dot done"; txt.textContent = `${job.kind} finished`; }
-      else { dot.className = "dot idle"; txt.textContent = "idle"; }
+  // ---------------------------------------------------------------- job and log
+  let jobIs = {}, starting = false, logSeq = 0, missed = 0, follow = true;      // starting: a job was sent and is not answered yet
+  /** A run whose model failed ends without a job error: say which model and why, not "finished". Pressing Stop is no failure. */
+  function jobProblem(j) {
+    if (j.running) return "";
+    if (j.error) return j.error;
+    const bad = Object.entries((j.result && j.result.run) || {}).filter(([, s]) => s && s.failed && !(j.stopped && s.stopped && !s.spend_cap)).map(([label, s]) => `${label}: ${s.error || "failed"}`);
+    return bad.join("; ");
+  }
+  /** What a job that was stopped leaves behind. */
+  function jobKept(j) {
+    if (j.running || !j.stopped || j.error) return "";
+    if (j.result && j.result.stopped) return `Nothing was asked: it was stopped ${j.result.stopped}.`;
+    return { run: "The answers so far are kept and are in the report. Start benchmark asks every question again; to go on from here, use `crucibleforge all`.",
+      judge: "The marks so far are kept. Grade answers goes on with the rest.", pairwise: "The ranking holds the pairs that were compared before the stop." }[j.kind] || "";
+  }
+  /** Keep the end of the log in view, unless the reader has scrolled up. A closed log cannot be scrolled, so it catches up when it opens. */
+  const toEnd = () => { const pre = $("#log"); if (follow) pre.scrollTop = pre.scrollHeight; };
+  $("#log").addEventListener("scroll", e => { const pre = e.target; if (pre.clientHeight) follow = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40; });
+  $("#activity").addEventListener("toggle", () => { if ($("#activity").open) { follow = true; toEnd(); } });
+  function updateJob(j, open = false) {
+    if (!j) return;
+    const [doing, ended, noun] = JOBS[j.kind] || [`${j.kind} running`, `${j.kind} finished`, j.kind], done = j.stopped ? "Stopped" : ended, bad = jobProblem(j), kept = jobKept(j), was = jobIs;
+    const word = j.running ? (j.stopped ? "Stopping" : doing) : !j.kind ? "Nothing running" : bad ? `${noun} did not finish` : done;
+    $("#jobdot").className = "dot " + (j.running ? "running" : bad ? "error" : !j.kind || j.stopped ? "idle" : "done");
+    if ($("#jobtext").textContent !== word) $("#jobtext").textContent = word;
+    $("#stopbtn").hidden = !j.running; $("#stopbtn").disabled = !!j.stopped;
+    for (const id of ["startrun", "judgeonly", "pairwisebtn"]) $("#" + id).disabled = !!j.running || starting;
+    if (!starting) $("#startrun").textContent = j.running ? "A job is running" : "Start benchmark";
+    const box = $("#activity"), spot = $(j.kind ? "#activity-top" : "#activity-bottom");
+    if (box.parentNode !== spot) { spot.append(box); box.open = !!j.kind; }
+    if (open) { box.open = true; scrollTo({ top: 0 }); }
+    $("#activitysum").textContent = !j.kind ? "What the last job wrote" : j.running ? `${word}, started ${ago(j.started)}` : `${word} ${j.finished ? ago(j.finished) : ""}`;
+    $("#activityerror").replaceChildren(...said(bad)); $("#activityerror").hidden = !bad;
+    $("#activitykept").replaceChildren(...said(kept)); $("#activitykept").hidden = !kept;
+    jobIs = j;
+    if (was.running && !j.running) {
+      toast(bad ? `${noun} did not finish: ${bad.slice(0, 200)}` : kept ? `Stopped. ${kept.split(". ")[0].replace(/\.$/, "")}.` : done, !!bad);
+      guarded(refresh)();
+      if (!$("#page-results").hidden) loadReport();
     }
-    if (lastJobRunning && !job.running) {
-      toast(job.error ? `${job.kind} did not complete: ${job.error}` : `${job.kind} finished`, !!job.error);
-      refresh(); if ($("#tab-results").classList.contains("active")) loadReport();
-    }
-    lastJobRunning = !!job.running;
   }
   async function pollLog() {
     try {
       const r = await api(`/api/log?since=${logSeq}`);
       if (r.lines.length) {
         const pre = $("#log");
-        const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
-        for (const ln of r.lines) {
-          const span = document.createElement("span");
-          span.textContent = ln + "\n";
-          if (/ ERROR /.test(ln)) span.className = "err"; else if (/ WARNING /.test(ln)) span.className = "warn";
-          pre.appendChild(span);
-        }
+        for (const line of r.lines) pre.append(h("span", { class: / ERROR /.test(line) ? "err" : / WARNING /.test(line) ? "warn" : null }, line + "\n"));
         while (pre.childNodes.length > 3000) pre.removeChild(pre.firstChild);
-        if (atBottom) pre.scrollTop = pre.scrollHeight;
+        toEnd();
         logSeq = r.seq;
       }
-      updateJob(r.job);
-    } catch (e) { /* server away — keep polling */ }
-    setTimeout(pollLog, lastJobRunning ? 1000 : 2500);
+      if (missed > 1) { $("#problem").hidden = true; if (!STATE) boot(); }
+      missed = 0; updateJob(r.job);
+    } catch (e) { if (++missed === 2 && STATE) showProblem(e.message, "The page keeps trying and goes on by itself."); }
+    setTimeout(pollLog, jobIs.running ? 1000 : 2500);
   }
 
-  // -------------------------------------------------------------- results
-  async function loadReport() {
-    const r = await api("/api/report");
-    $("#report").innerHTML = r.html;
-    const pw = await api("/api/pairwise");
-    $("#pairwisecard").hidden = !pw.md; if (pw.md) $("#pairwise").innerHTML = pw.html;
+  // ---------------------------------------------------------------- results
+  const VIEWS = ["report", "answers", "versus"];
+  function showResults(view) {
+    if (!VIEWS.includes(view)) view = "report";
+    for (const v of VIEWS) { const t = $("#tab-" + v), on = v === view; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; $("#res-" + v).hidden = !on; }
+    if (view === "answers") guarded(drill)(); else loadReport();
   }
-  $("#drillgo").addEventListener("click", guarded(drill));
+  $("#restabs").addEventListener("click", e => { const b = e.target.closest("[data-view]"); if (b) location.hash = "results/" + b.dataset.view; });
+  $("#restabs").addEventListener("keydown", e => {
+    const at = VIEWS.indexOf(document.activeElement.dataset.view), to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: 2 }[e.key];
+    if (to === undefined || at < 0) return;
+    e.preventDefault(); const v = VIEWS[(to + 3) % 3]; $("#tab-" + v).focus(); location.hash = "results/" + v;
+  });
+  const loadReport = guarded(async () => {
+    const [r, pw] = await Promise.all([api("/api/report"), api("/api/pairwise")]);
+    if (r.md) $("#report").innerHTML = r.html;                       // rendered and escaped by the server
+    else fill($("#report"), card(h("div", { class: "empty" }, h("b", {}, "No report yet"), "It is written at the end of a run.", h("br"), h("a", { class: "btn", href: "#run" }, "Set up a run"))));
+    $("#reportwhen").textContent = r.mtime ? `Report written ${ago(r.mtime)}` : "Scores, stored answers and comparisons.";
+    if (pw.md) $("#pairwise").innerHTML = pw.html;
+    else fill($("#pairwise"), card(h("div", { class: "empty" }, h("b", {}, "No comparison yet"), "Choose two or more models on the Run page, then Compare models.", h("br"), h("a", { class: "btn", href: "#run" }, "Go to Run"))));
+  });
+  $("#reportonly").addEventListener("click", guarded(() => busy($("#reportonly"), "Rebuilding", async () => { await api("/api/report", {}); await loadReport(); toast("Report rebuilt"); })));
+
+  function renderDrillModels() {
+    const s = $("#drillmodel"), names = STATE.results_models, was = drill.model || s.value;
+    s.replaceChildren(...names.map(n => h("option", { value: n }, n)));
+    s.value = names.includes(was) ? was : names[0] || "";
+    if (!$("#page-results").hidden && !$("#res-answers").hidden && drill.shown !== s.value) guarded(drill)();
+  }
+  $("#drillmodel").addEventListener("change", e => { drill.model = e.target.value; guarded(drill)(); });
+  $("#drillfailed").addEventListener("change", guarded(() => drill()));
   async function drill() {
-    const label = $("#drillmodel").value; if (!label) throw new Error("pick a model");
-    const r = await api(`/api/rows?model=${encodeURIComponent(label)}&failed=${$("#drillfailed").checked ? 1 : 0}`);
-    $("#drillcard").hidden = false;
-    $("#drillcount").textContent = `${label}: ${r.n} rows`;
-    const el = $("#drill");
-    el.innerHTML = r.rows.map(row => {
-      const grade = row.grade || ((row.judge && !row.judge.judge_failed) ? "judged" : (row.judge ? "judge-fail" : "—"));
-      const j = row.judge && row.judge.scores ? Object.entries(row.judge.scores).filter(([k]) => k !== "note").map(([k, v]) => `${k}=${v}`).join(" ") : "";
-      const m = row.metrics || {};
-      return `<details class="drillrow"><summary>
-        <span class="pill ${esc(row.grade || "")}">${esc(grade)}</span>
-        <b>${esc(row.case_id)}</b> <span class="muted">${esc(row.category)} · ${esc(row.difficulty)} · r${row.repeat}${row.turn ? " t" + row.turn : ""}</span>
-        <span class="muted">${esc(row.grade_detail || (row.judge && row.judge.scores && row.judge.scores.note) || "")}</span>
-        <span class="muted" style="margin-left:auto">${m.tok_per_s ? m.tok_per_s.toFixed(1) + " tok/s" : ""} ${m.completion_tokens ? m.completion_tokens + " tok" : ""} ${row.truncated ? "· TRUNCATED" : ""}</span>
-      </summary><div class="body">
-        ${row.system ? `<div><div class="lbl">system</div><pre>${esc(row.system)}</pre></div>` : ""}
-        <div><div class="lbl">prompt</div><pre>${esc(row.prompt)}</pre></div>
-        <div><div class="lbl">response</div><pre>${esc(row.response || "(empty)")}</pre></div>
-        ${row.tool_calls && row.tool_calls.length ? `<div><div class="lbl">tool calls</div><pre>${esc(JSON.stringify(row.tool_calls, null, 1))}</pre></div>` : ""}
-        ${row.reasoning ? `<details><summary class="lbl">reasoning (${row.reasoning.length} chars)</summary><pre>${esc(row.reasoning.slice(0, 6000))}</pre></details>` : ""}
-        ${j ? `<div><div class="lbl">judge</div><pre>${esc(j)}${row.judge.scores.note ? "\n" + esc(row.judge.scores.note) : ""}</pre></div>` : ""}
-      </div></details>`;
-    }).join("") || `<p class="muted">no rows</p>`;
+    if (!STATE) return;
+    const s = $("#drillmodel"), box = $("#drill"), failed = $("#drillfailed").checked;
+    if (drill.model && STATE.results_models.includes(drill.model)) s.value = drill.model;
+    const label = s.value; drill.shown = label;
+    if (!label) { $("#drillcount").textContent = ""; fill(box, card(h("div", { class: "empty" }, h("b", {}, "No answers yet"), "Run a model first, then read what it said here.", h("br"), h("a", { class: "btn", href: "#run" }, "Set up a run")))); return; }
+    $("#drillcount").textContent = "Loading";
+    const r = await api(`/api/rows?model=${encodeURIComponent(label)}&failed=${failed ? 1 : 0}`);
+    if (s.value !== label) return;                                    // another model was picked meanwhile
+    $("#drillcount").textContent = r.n > r.rows.length ? `First ${r.rows.length} of ${count(r.n, "answer")}` : count(r.n, "answer");
+    fill(box, r.rows.length ? r.rows.map(answer) : card(h("div", { class: "empty" }, h("b", {}, failed ? "No failed answers" : "No answers stored"), failed ? "Switch off Failed only to read the rest." : "")));
+  }
+  function answer(row) {
+    const j = row.judge, scores = j && j.scores ? Object.entries(j.scores).filter(([k]) => k !== "note").map(([k, v]) => `${k} ${v}`).join(", ") : "", note = j && j.scores && j.scores.note, m = row.metrics || {};
+    const state = row.grade === "pass" ? ["ok", "ok", "Passed"] : row.grade === "fail" ? ["bad", "bad", "Failed"] : row.grade ? ["", "unknown", level(row.grade)] : j ? (j.judge_failed ? ["warn", "bad", "Judge failed"] : ["ok", "ok", "Judged"]) : ["", "unknown", "No mark yet"];
+    const part = (title, body) => body ? h("div", {}, h("h3", {}, title), h("pre", { tabindex: "0" }, body)) : null;
+    const where = [cat(row.category), level(row.difficulty), row.repeat ? `repeat ${row.repeat}` : "", row.turn ? `turn ${row.turn}` : ""].filter(Boolean).join(", ");
+    const speed = [m.tok_per_s ? `${m.tok_per_s.toFixed(1)} tokens/s` : "", tokens(m.completion_tokens), row.truncated ? "cut off" : ""].filter(Boolean).join(", ");
+    return h("details", { class: "card more item" }, h("summary", {}, h("span", { class: "item__main" }, h("b", {}, row.case_id), h("small", {}, where), (row.grade_detail || note) ? h("small", {}, row.grade_detail || note) : null), h("small", {}, speed), badge(...state)),
+      h("div", { class: "item__body" }, part("Instructions", row.system), part("Question", row.prompt), part("Answer", row.response || "(empty)"),
+        part("Tool calls", row.tool_calls && row.tool_calls.length ? JSON.stringify(row.tool_calls, null, 1) : ""), part("Judge", [scores, note].filter(Boolean).join("\n")),
+        row.reasoning ? h("details", {}, h("summary", {}, `Reasoning (${count(row.reasoning.length, "character")}${row.reasoning.length > 6000 ? ", first 6,000 shown" : ""})`), h("pre", { tabindex: "0" }, row.reasoning.slice(0, 6000))) : null));
   }
 
-  // --------------------------------------------------------- models tab
-  function renderModelsTab() {
-    const pe = $("#provedit tbody");
-    pe.innerHTML = STATE.providers.map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.type || "")}</td><td class="mono">${esc(p.base_url || p.error || "")}</td>
-      <td class="mono">${p.api_key_env ? "$" + esc(p.api_key_env) : "—"}</td>
-      <td><button class="small ghost" data-ptest="${esc(p.name)}">test</button> <button class="small ghost" data-pedit="${esc(p.name)}">edit</button> <button class="small ghost" data-pdel="${esc(p.name)}">✕</button></td></tr>`).join("");
-    $$("[data-ptest]", pe).forEach(b => b.addEventListener("click", guarded(async () => {
-      b.disabled = true; b.textContent = "…";
-      try { const r = await api("/api/providers/test", { body: { name: b.dataset.ptest } });
-        toast(`${b.dataset.ptest}: ${r.note || (r.alive ? `UP, ${r.n_models} models listed` : "DOWN")}`, !r.alive || !!r.note); await refresh(); }
-      finally { b.disabled = false; b.textContent = "test"; }
-    })));
-    $$("[data-pedit]", pe).forEach(b => b.addEventListener("click", () => {
-      const p = STATE.providers.find(x => x.name === b.dataset.pedit); const f = $("#provform");
-      f.name.value = p.name; f.type.value = p.type; f.base_url.value = p.base_url; f.api_key_env.value = p.api_key_env || ""; f.concurrency.value = p.concurrency_set || ""; f.api_key.value = ""; f.headers.value = "";
-      f.closest("details").open = true; f.name.focus();
-    }));
-    $$("[data-pdel]", pe).forEach(b => b.addEventListener("click", guarded(async () => {
-      if (!confirm(`Delete provider ${b.dataset.pdel}?`)) return;
-      await api("/api/providers", { body: { name: b.dataset.pdel, base_url: "x", delete: true } }); await refresh();
-    })));
-    const provOpts = STATE.providers.filter(p => !p.error).map(p => `<option>${esc(p.name)}</option>`).join("");
-    for (const id of ["#modelprov", "#judgeprov"]) { const cur = $(id).value; $(id).innerHTML = provOpts; if (cur) $(id).value = cur; }
-
-    const me = $("#modeledit tbody");
-    me.innerHTML = STATE.models.map(m => `<tr class="${m.enabled ? "" : "muted"}">
-      <td><input type="checkbox" data-toggle="${esc(m.name)}" ${m.enabled ? "checked" : ""}></td>
-      <td><b>${esc(m.name)}</b></td><td>${esc(m.provider)}</td><td class="mono">${esc(m.model_id)}</td>
-      <td class="mono">${m.context_length ?? ""}</td><td class="mono">${m.price ? `${m.price.input}/${m.price.output}` : "—"}</td>
-      <td><button class="small ghost" data-mdel="${esc(m.name)}">✕</button></td></tr>`).join("");
-    $$("[data-toggle]", me).forEach(i => i.addEventListener("change", guarded(async () => {
-      await api("/api/models/update", { body: { name: i.dataset.toggle, enabled: i.checked } }); await refresh();
-    })));
-    $$("[data-mdel]", me).forEach(b => b.addEventListener("click", guarded(async () => {
-      if (!confirm(`Remove ${b.dataset.mdel} from the registry? (results are kept)`)) return;
-      await api("/api/models/update", { body: { name: b.dataset.mdel, delete: true } }); await refresh();
-    })));
-
-    const je = $("#judgeedit tbody");
-    const cands = STATE.judge.candidates || [];
-    je.innerHTML = cands.map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.provider)}</td><td class="mono">${esc(c.model_id)}</td><td class="mono">${c.context_length ?? ""}</td><td>${c.thinking ? "yes" : ""}</td>
-      <td><button class="small ghost" data-jup="${i}" ${i === 0 ? "disabled" : ""}>↑</button> <button class="small ghost" data-jdel="${i}">✕</button></td></tr>`).join("") || `<tr><td colspan=6 class="muted">none — add one below</td></tr>`;
-    const saveCands = guarded(async (list) => { await api("/api/judge-candidates", { body: { candidates: list } }); await refresh(); });
-    $$("[data-jup]", je).forEach(b => b.addEventListener("click", () => { const i = +b.dataset.jup; const l = cands.slice(); [l[i - 1], l[i]] = [l[i], l[i - 1]]; saveCands(l); }));
-    $$("[data-jdel]", je).forEach(b => b.addEventListener("click", () => { const l = cands.slice(); l.splice(+b.dataset.jdel, 1); saveCands(l); }));
-  }
-  $("#provform").addEventListener("submit", guarded(async (e) => {
-    e.preventDefault(); const f = e.target;
-    await api("/api/providers", { body: { name: f.name.value, type: f.type.value, base_url: f.base_url.value, api_key_env: f.api_key_env.value, api_key: f.api_key.value, concurrency: f.concurrency.value, headers: f.headers.value || null } });
-    toast("provider saved"); await refresh();
-  }));
-  $("#provtest").addEventListener("click", guarded(async () => {
-    const f = $("#provform"); const out = $("#provtestout"); out.textContent = "testing…";
-    // save-then-test keeps a single code path; a failed test still leaves a valid entry to edit
-    await api("/api/providers", { body: { name: f.name.value, type: f.type.value, base_url: f.base_url.value, api_key_env: f.api_key_env.value, api_key: f.api_key.value, concurrency: f.concurrency.value, headers: f.headers.value || null } });
-    const r = await api("/api/providers/test", { body: { name: f.name.value } });
-    out.textContent = r.note ? r.note : r.alive ? `UP — ${r.n_models} model(s) listed${r.models.length ? ": " + r.models.slice(0, 8).join(", ") + (r.models.length > 8 ? " …" : "") : " (no listing endpoint)"}` : "DOWN — no answer from this address";
-    await refresh();
-  }));
-  $("#discover").addEventListener("click", guarded(async () => {
-    const prov = $("#modelprov").value; const r = await api(`/api/discover?provider=${encodeURIComponent(prov)}`);
-    $("#discovered").innerHTML = r.models.map(m => `<option value="${esc(m)}">`).join("");
-    toast(r.models.length ? `${r.models.length} models on ${prov} — type in the model id box to pick` : `${prov}: no model listing available`);
-  }));
-  $("#modelform").addEventListener("submit", guarded(async (e) => {
-    e.preventDefault(); const f = e.target;
-    await api("/api/models", { body: { name: f.name.value, provider: f.provider.value, model_id: f.model_id.value, context_length: f.context_length.value, price_in: f.price_in.value, price_out: f.price_out.value, extra_body: f.extra_body.value || null, tags: f.tags.value } });
-    toast("model added"); f.reset(); await refresh();
-  }));
-  $("#modeltest").addEventListener("click", guarded(async () => {
-    const f = $("#modelform"); const out = $("#modeltestout"); out.textContent = "probing…";
-    const r = await api("/api/providers/test", { body: { name: f.provider.value, model_id: f.model_id.value } });
-    if (!r.alive) { out.textContent = "provider DOWN"; return; }
-    if (!r.probe) { out.textContent = "provider UP (enter a model id to probe)"; return; }
-    out.textContent = r.probe.ok ? `OK — served ${r.probe.served_model || "?"}, TTFT ${r.probe.ttft_ms} ms, said: ${r.probe.text}` : `FAILED — ${r.probe.error}`;
-  }));
-  $("#judgeform").addEventListener("submit", guarded(async (e) => {
-    e.preventDefault(); const f = e.target;
-    const list = (STATE.judge.candidates || []).slice();
-    list.push({ provider: f.provider.value, model_id: f.model_id.value, context_length: f.context_length.value || null, thinking: f.thinking.checked });
-    await api("/api/judge-candidates", { body: { candidates: list } }); f.model_id.value = ""; toast("judge candidate added"); await refresh();
-  }));
-
-  // ---------------------------------------------------------- cases tab
-  let CASES = null;
-  async function loadCases() {
-    if (!CASES) { CASES = (await api("/api/cases")).cases;
-      $("#casecat").innerHTML = `<option value="">all categories</option>` + [...new Set(CASES.map(c => c.category))].map(c => `<option>${esc(c)}</option>`).join(""); }
+  // ---------------------------------------------------------------- questions
+  let CASES = null, asked = false;
+  /** The written questions at once. The generated bonus questions are listed without their text: building them keeps a
+      processor busy for a minute or two, which would disturb a running benchmark, so that waits for a press. */
+  const loadCases = guarded(async () => {
+    if (asked) return renderCases();
+    asked = true; $("#casecount").textContent = "Loading";
+    try { useCases((await api("/api/cases?quick=1")).cases); } catch (e) { asked = false; $("#casecount").textContent = ""; throw e; }
+    const left = CASES.filter(c => c.unbuilt).length, box = $("#casebuilding");
+    if (!left) return;
+    const go = btn("Build and show them", () => busy(go, "Building, this can take two minutes", guarded(async () => { useCases((await api("/api/cases")).cases); box.hidden = true; })));
+    box.replaceChildren(h("div", {}, `${count(left, "bonus question")} ${left === 1 ? "is" : "are"} generated from a seed and not built yet, so only the name is listed.`), go); box.hidden = false;
+  });
+  function useCases(all) {
+    const cats = [...new Set(all.map(c => c.category))], sel = $("#casecat"), was = sel.value;
+    CASES = all;
+    sel.replaceChildren(h("option", { value: "" }, "All categories"), ...cats.map(c => h("option", { value: c }, cat(c)))); sel.value = was;
+    const n = (c, f) => all.filter(x => x.category === c && f(x)).length, line = (name, f) => h("tr", {}, h("th", { scope: "row" }, name), h("td", {}, f(() => true)), h("td", {}, f(x => x.difficulty === "hard")), h("td", {}, f(x => x.smoke)));
+    $("#casetable tbody").replaceChildren(...cats.map(c => line(cat(c), f => n(c, f))), line("All", f => all.filter(f).length));
+    $("#casetotal").textContent = `${count(all.length, "question")} in ${count(cats.length, "category", "categories")}`;
     renderCases();
   }
+  let shown = 60;
   function renderCases() {
-    const q = $("#casefilter").value.toLowerCase(); const cat = $("#casecat").value;
-    const rows = CASES.filter(c => (!cat || c.category === cat) && (!q || (c.id + " " + c.prompt).toLowerCase().includes(q)));
-    $("#caselist tbody").innerHTML = rows.map(c => `<tr><td>${esc(c.category)}</td><td><span class="pill ${esc(c.difficulty)}">${esc(c.difficulty)}</span>${c.smoke ? ' <span class="pill">smoke</span>' : ""}</td>
-      <td class="mono">${esc(c.grader)}</td><td class="mono">${esc(c.id)}</td><td class="muted">${esc(c.prompt)}</td></tr>`).join("");
+    if (!CASES) return;
+    const q = $("#casefilter").value.trim().toLowerCase(), c1 = $("#casecat").value, l1 = $("#caselevel").value;
+    const rows = CASES.filter(c => (!c1 || c.category === c1) && (!l1 || c.difficulty === l1) && (!q || `${c.id} ${c.grader} ${c.prompt}`.toLowerCase().includes(q)));
+    $("#casecount").textContent = count(rows.length, "question");
+    fill($("#caselist"), rows.length ? rows.slice(0, shown).map(c => h("details", { class: "card more item" },
+      h("summary", {}, h("span", { class: "item__main" }, h("b", {}, c.id), h("p", {}, c.unbuilt ? "Generated bonus question, not built yet" : c.prompt)), h("small", {}, [cat(c.category), c.difficulty].filter(Boolean).join(", ")), c.smoke ? h("span", { class: "tag" }, "Quick check") : null),
+      h("div", { class: "item__body" }, h("div", {}, h("h3", {}, c.prompt.length >= 400 ? "Question, its first 400 characters" : "Question"), h("pre", { tabindex: "0" }, c.prompt || (c.unbuilt ? "Not built yet. Press Build and show them at the top of this page." : "(built when the run starts)"))), c.grader ? h("small", {}, "Marked by ", h("span", { class: "mono" }, c.grader)) : null)))
+      : card(h("div", { class: "empty" }, h("b", {}, "No question matches"), "Try another word, or choose all categories and levels.")),
+      rows.length > shown ? h("div", { class: "under" }, btn(`Show all ${rows.length}`, () => { shown = Infinity; renderCases(); }, "", { "data-key": "more" })) : null);
   }
-  $("#casefilter").addEventListener("input", renderCases);
-  $("#casecat").addEventListener("change", renderCases);
+  for (const id of ["casefilter", "casecat", "caselevel"]) $("#" + id).addEventListener("input", () => { shown = 60; renderCases(); });
 
-  // ---------------------------------------------------------------- boot
-  refresh().then(() => {
-    const h = location.hash.replace("#", ""); if (h) showTab(h);
-    api("/api/providers").then(refresh).catch(() => {});
-  }).catch(e => toast(e.message, true));
-  pollLog();
+  // ---------------------------------------------------------------- settings
+  const SETS = [["servers", "Servers", "server", "Addresses, keys"], ["models", "Models", "model", "Which to test, prices"], ["judges", "Judges", "judge", "Who grades open answers"], ["about", "Files and version", "files", "Where things are kept"]];
+  /** What a row's form holds beyond the words on the row, for the search. */
+  const FIND = { server: "address url kind type key variable api key extra headers requests at once concurrency", model: "price cost input output context length extra request settings extra_body tags switch on off",
+    judge: "model context length thinking order", more: "temperature samples readings max_tokens tokens" };
+  const flash = {}, tests = {};
+  const mark = key => { flash[key] = Date.now(); setTimeout(() => { if (Date.now() - flash[key] >= 2900) { delete flash[key]; renderSettings(); } }, 3000); };
+  const saved = key => h("span", { class: "saved", role: "status" }, flash[key] ? "Saved" : "");
+
+  function section(id, sub, action, ...body) {
+    const [, title] = SETS.find(s => s[0] === id);
+    return h("section", { class: "set", id: "set-" + id, "aria-labelledby": "sett-" + id }, h("div", { class: "set__head" },
+      h("div", {}, h("div", { class: "set__title" }, h("a", { class: "btn btn--quiet btn--icon set__back", href: "#settings", "aria-label": "Back to all settings", "data-key": "back:" + id }, icon("back")), h("h2", { id: "sett-" + id, tabindex: "-1" }, title)), h("p", { class: "sub" }, sub)), action), body);
+  }
+  const group = (title, ...body) => h("div", { class: "group" }, title ? h("div", { class: "group__head" }, h("h3", {}, title)) : null, body);
+  const empty = (title, line) => card(h("div", { class: "empty" }, h("b", {}, title), line));
+
+  function renderSettings() {
+    if (!STATE) return;
+    if (!$("#setnav").children.length) $("#setnav").append(...SETS.map(([id, title, glyph, hint]) => h("a", { href: "#settings/" + id, "data-set": id }, icon(glyph), h("span", {}, title), h("small", {}, hint), icon("next"))));
+    const opened = new Set($$("#setbody details[open]").map(d => d.id)), back = hold($("#setbody"));
+    fill($("#setbody"), servers(), models(), judges(), about());
+    for (const id of opened) { const d = document.getElementById(id); if (d) d.open = true; }
+    showSetting(showSetting.now, true);
+    back();                                       // only now is the section on the screen, and able to take the focus
+  }
+  function servers() {
+    return section("servers", "The programs and services that run your models.", btn("Add a server", () => serverForm(), "btn--primary", { "data-key": "addserver" }), STATE.providers.length ? group("", card(STATE.providers.map(p => {
+      const t = tests[p.name], test = btn("Test", () => busy(test, "Testing", async () => { tests[p.name] = await testServer(p.name); await guarded(refresh)(); }), "btn--quiet btn--small", { "data-key": "ptest:" + p.name, "aria-label": `Test ${p.name}` });
+      return h("div", { class: "row", "data-find": FIND.server }, text(p.name, p.error ? h("span", { class: "error" }, p.error) : h("span", { class: "mono" }, p.base_url),
+        p.error ? null : [KIND[p.type] || p.type, `${count(p.concurrency, "request")} at once`, keyLine(p)].filter(Boolean).join(", "), keyMissing(p), t ? h("span", { class: t.ok ? "result" : "error", role: "status" }, t.text) : null),
+        h("span", { class: "row__end" }, serverState(p), test,
+          btn("Edit", () => serverForm(p), "btn--quiet btn--small", { "data-key": "pedit:" + p.name, "aria-label": `Edit ${p.name}` }),
+          btn("Remove", () => remove(`Remove ${p.name}?`, "Its address and key setting are deleted from models.yaml. A server that a model or a judge still uses cannot be removed.", () => api("/api/providers", { name: p.name, base_url: "x", delete: true })), "btn--quiet btn--small", { "data-key": "pdel:" + p.name, "aria-label": `Remove ${p.name}` })));
+    }))) : empty("No server yet", "Add LM Studio, StudioForge, Ollama, or any service with an OpenAI-compatible API."));
+  }
+  function models() {
+    return section("models", "What you can test. A model that is on is chosen for a run by default.", btn("Add a model", () => STATE.providers.some(p => !p.error) ? modelForm() : toast("Add a server first, then its models.", true), "btn--primary", { "data-key": "addmodel" }), STATE.models.length ? group("", card(STATE.models.map(m => {
+      const key = "mtoggle:" + m.name;
+      const sw = h("input", { type: "checkbox", role: "switch", class: "switch", checked: m.enabled, "data-key": key, "aria-label": `${m.name} is on`, onchange: async () => {
+        try { await api("/api/models/update", { name: m.name, enabled: sw.checked }); if (pick.models) { if (sw.checked) pick.models.add(m.name); else pick.models.delete(m.name); } mark(key); await refresh(); } catch (e) { sw.checked = !sw.checked; toast(e.message, true); }
+      } });
+      return h("div", { class: "row" + (m.enabled ? "" : " off"), "data-find": FIND.model }, text(m.name, h("span", {}, h("span", { class: "mono" }, m.model_id), ` on ${m.provider}`), [m.context_length ? `${tokens(m.context_length)} of context` : "", price(m.price), ...(m.tags || [])].filter(Boolean).join(", ")),
+        h("span", { class: "row__end" }, btn("Edit", () => modelForm(m), "btn--quiet btn--small", { "data-key": "medit:" + m.name, "aria-label": `Edit ${m.name}` }),
+          btn("Remove", () => remove(`Remove ${m.name}?`, "It leaves the list. Its stored results are kept.", () => api("/api/models/update", { name: m.name, delete: true })), "btn--quiet btn--small", { "data-key": "mdel:" + m.name, "aria-label": `Remove ${m.name}` }), saved(key), sw));
+    }))) : empty("No model yet", "Add one that your server can load."));
+  }
+  function judges() {
+    const own = usable().filter(p => p.judge), list = STATE.judge.candidates || [], j = STATE.judge;
+    const save = guarded(async next => { await api("/api/judge-candidates", { candidates: next }); await refresh(); });
+    const swap = (i, k) => { const l = list.slice(); [l[i], l[k]] = [l[k], l[i]]; save(l); };
+    return section("judges", "A judge is a model that grades open answers, such as stories.", btn("Add a judge", () => STATE.providers.some(p => !p.error) ? judgeForm() : toast("Add a server first, then the judge on it.", true), "btn--primary", { "data-key": "addjudge" }),
+      own.length ? group("Each test's own judge", card(own.map(p => h("div", { class: "row" }, text(p.name, h("span", { class: "mono" }, judgeName(p.judge)), p.judge.provider ? `On ${p.judge.provider}` : "")))),
+        h("p", { class: "fine under" }, "A run uses its test's judge unless you choose another. Only that judge's marks count on the board.")) : null,
+      group("Fallback judges", list.length ? card(list.map((c, i) => h("div", { class: "row", "data-find": FIND.judge }, text(`${i + 1}. ${c.model_id}`, [`On ${c.provider}`, c.context_length ? `${tokens(c.context_length)} of context` : "", c.thinking ? "thinks before it answers" : ""].filter(Boolean).join(", ")),
+        h("span", { class: "row__end" }, h("button", { type: "button", class: "btn btn--quiet btn--icon", disabled: i === 0, "aria-label": `Move ${c.model_id} up`, "data-key": "jup:" + i, onclick: () => swap(i, i - 1) }, icon("up")),
+          h("button", { type: "button", class: "btn btn--quiet btn--icon", disabled: i === list.length - 1, "aria-label": `Move ${c.model_id} down`, "data-key": "jdown:" + i, onclick: () => swap(i, i + 1) }, icon("down")),
+          btn("Remove", () => remove(`Remove ${c.model_id}?`, "It is no longer used to grade answers.", () => api("/api/judge-candidates", { candidates: list.filter((_, k) => k !== i) })), "btn--quiet btn--small", { "data-key": "jdel:" + i, "aria-label": `Remove ${c.model_id}` }))))) : empty("No fallback judge", "Add one if you want to grade with a model of your own."),
+        h("p", { class: "fine under" }, "The first one that answers, and is not itself being tested, is used.")),
+      h("details", { class: "card more", id: "judge-more" }, h("summary", {}, h("b", {}, "Advanced"), h("small", {}, "Temperature, readings, answer length")), [["Temperature", j.temperature ?? 0.1], ["Readings per answer", j.samples ?? 1], ["Longest judge answer", j.max_tokens ? tokens(j.max_tokens) : "The default"]].map(([k, v]) => h("div", { class: "row row--keep", "data-find": FIND.more }, text(k, "Set in models.yaml, under judge."), h("span", {}, String(v))))));
+  }
+  function about() {
+    const line = (title, sub, value) => h("div", { class: "row row--stack" }, text(title, sub), h("span", { class: "mono" }, value));
+    return section("about", "Where CrucibleForge keeps its files on this computer.", null, STATE.legacy ? h("div", { class: "callout" }, "This settings file is in an older format and was converted on the way in. To save it in the new one, run ", h("code", {}, "crucibleforge config --upgrade"), ".") : null,
+      group("", card(line("Settings file", "Servers, models and judges. Changes on this page are saved here.", STATE.config_path), line("Results folder", "Answers, reports and archives.", STATE.results_dir), line("Version", "The program and its set of questions.", STATE.revision))));
+  }
+
+  function showSetting(id, quiet = false) {
+    const known = SETS.some(s => s[0] === id), box = $("#settings"), q = $("#setsearch").value.trim().toLowerCase(), now = known ? id : "servers", moved = showSetting.now !== (known ? id : undefined);
+    showSetting.now = known ? id : undefined;
+    box.dataset.view = known ? "section" : "list"; box.classList.toggle("searching", !!q);
+    let any = false;
+    for (const [sid] of SETS) {
+      const s = $("#set-" + sid), link = $(`#setnav [data-set=${sid}]`); if (!s) return;
+      let hits = 0;
+      $$(".row", s).forEach(r => { const ok = !q || `${r.textContent} ${r.dataset.find || ""}`.toLowerCase().includes(q); r.hidden = !ok; hits += ok; });
+      $$(".group, .more", s).forEach(g => { g.hidden = !!q && !$$(".row", g).some(r => !r.hidden); if (q && g.matches("details") && !g.hidden) g.open = true; });
+      s.classList.toggle("on", q ? hits > 0 : sid === now); any ||= hits > 0;
+      link.classList.toggle("nomatch", !!q && !hits);
+      if (!q && sid === now) link.setAttribute("aria-current", "true"); else link.removeAttribute("aria-current");
+    }
+    let none = $("#setnone"); if (!none) { none = h("div", { id: "setnone" }, empty("No setting matches", "Try another word, such as key, price or judge.")); $("#setbody").append(none); }
+    none.hidden = !q || any;
+    if (!quiet && moved && !q) { if (known && matchMedia("(max-width: 720px)").matches) { scrollTo(0, 0); $("#sett-" + id)?.focus({ preventScroll: true }); } }
+  }
+  $("#setsearch").addEventListener("input", () => showSetting(showSetting.now, true));
+  $("#setsearch").addEventListener("keydown", e => { if (e.key === "Escape" && e.target.value) { e.preventDefault(); e.target.value = ""; showSetting(showSetting.now, true); } });
+  $("#setnav").addEventListener("click", () => { $("#setsearch").value = ""; showSetting(showSetting.now, true); });
+  $("#setnav").addEventListener("keydown", e => {
+    const links = $$("#setnav a"), at = links.indexOf(document.activeElement), to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: links.length - 1 }[e.key];
+    if (to === undefined || at < 0) return;
+    e.preventDefault(); links[(to + links.length) % links.length].focus();
+  });
+
+  /** One sentence on whether a server answers. */
+  async function testServer(name, model) {
+    try {
+      const r = await api("/api/providers/test", model ? { name, model_id: model } : { name });
+      if (r.note) return { ok: false, text: r.note };
+      if (!r.alive) return { ok: false, text: "No answer from this address. Is the server running, and is the address right?" };
+      if (model) return r.probe && r.probe.ok ? { ok: true, text: `It answers. Served by ${r.probe.served_model || "an unnamed model"}, first word after ${r.probe.ttft_ms} ms. It said: ${r.probe.text}` } : { ok: false, text: `The server answers, but the model does not: ${(r.probe || {}).error || "no reply"}` };
+      return { ok: true, text: r.models.length ? `It answers and lists ${count(r.n_models, "model")}: ${r.models.slice(0, 6).join(", ")}${r.models.length > 6 ? " and more" : ""}.` : "It answers, but does not list its models." };
+    } catch (e) { return { ok: false, text: e.message }; }
+  }
+
+  // ---------------------------------------------------------------- dialogs
+  /** A yes-or-no question. `act`, when given, runs before the dialog closes, so a refusal is shown in it. */
+  function ask(title, line, yes, { danger = false, no = "Cancel", act } = {}) {
+    return new Promise(done => {
+      const d = $("#ask"), out = h("p", { class: "dlg__out error", role: "alert" }), end = v => { d.onclose = null; d.close(); done(v); };
+      const go = btn(yes, async () => { if (!act) return end(true); try { await busy(go, "Working", act); end(true); } catch (e) { out.replaceChildren(...said(e.message)); } }, danger ? "btn--danger" : "btn--primary");
+      d.replaceChildren(h("div", { class: "dlg__head" }, h("h2", { id: "ask-title" }, title), h("p", {}, said(line))), out, h("div", { class: "dlg__foot" }, btn(no, () => end(false)), go));
+      d.onclose = () => { if (!d.open) done(false); }; d.showModal();      // open again: the event of an earlier question
+    });
+  }
+  const remove = async (title, line, act) => { if (await ask(title, line, "Remove", { danger: true, act })) { toast("Removed"); await guarded(refresh)(); if (document.activeElement === document.body) $(".set.on h2")?.focus(); } };
+
+  let uid = 0;
+  /** One labelled field. The error line sits under it and is read out with it. */
+  function field(name, label, hint, control) {
+    const id = `f${++uid}`, err = h("span", { class: "error", id: id + "e", hidden: "hidden" }), help = hint ? h("small", { id: id + "h" }, hint) : null;
+    control.id = id; control.name = name; control.setAttribute("aria-describedby", `${hint ? id + "h " : ""}${id}e`);
+    const node = h("div", { class: "field" }, h("label", { for: id }, label), help, control, err);
+    return { node, control, set error(m) { err.replaceChildren(...said(m)); err.hidden = !m; if (m) control.setAttribute("aria-invalid", "true"); else control.removeAttribute("aria-invalid"); } };
+  }
+  const input = (props = {}) => h("input", { type: "text", autocomplete: "off", spellcheck: "false", ...props });
+  const select = (pairs, value) => { const s = h("select", {}, pairs.map(([v, l]) => h("option", { value: v }, l))); if (value !== undefined) s.value = value; return s; };
+  const json = f => { const v = f.control.value.trim(); if (!v) return null; try { const o = JSON.parse(v); if (o && typeof o === "object" && !Array.isArray(o)) return v; } catch (e) { /* said below */ } throw [f, 'Write it as JSON, for example {"name": "value"}.']; };
+  const need = (f, message) => { const v = f.control.value.trim(); if (!v) throw [f, message]; return v; };
+
+  /** The add and edit form. save() returns after the server took it; a thrown [field, message] is shown at that field.
+      where(message) finds the field that a refusal of the server is about. */
+  function form({ title, sub, fields, more, moreHint, extra, saveLabel, save, where, test }) {
+    const d = $("#dlg"), opener = document.activeElement.dataset.key, all = [...fields, ...(more || [])], out = h("p", { class: "dlg__out", role: "status" });
+    let first = JSON.stringify(values()), sending = false;
+    function values() { return all.flatMap(f => $$("input, select", f.node).map(i => i.type === "checkbox" ? i.checked : i.value)); }
+    const say = (m, bad) => { out.className = "dlg__out" + (bad ? " error" : ""); out.replaceChildren(...said(m)); };
+    const close = async () => { if (JSON.stringify(values()) === first || await ask("Discard what you typed?", "Nothing has been saved.", "Discard", { danger: true, no: "Keep editing" })) d.close(); };
+    async function send() {
+      all.forEach(f => { f.error = ""; }); say("");
+      try { await save(); first = JSON.stringify(values()); return true; } catch (e) {
+        const [f, m] = Array.isArray(e) ? e : [where && where(e.message), e.message];
+        if (f) { f.error = m; const box = f.node.closest("details"); if (box) box.open = true; f.control.focus(); } else say(m, true);
+        return false;
+      }
+    }
+    const advanced = more ? h("details", { class: "card more" }, h("summary", {}, h("b", {}, "Advanced"), h("small", {}, moreHint)), h("div", { class: "inner" }, more.map(f => f.node))) : null;
+    const tryIt = test ? btn(test.label, () => busy(tryIt, "Testing", async () => { if (test.saves && !await send()) return; if (test.saves) await guarded(refresh)(); say("Testing"); const r = await test.run(); if (r) say(r.text, !r.ok); })) : null;
+    const go = h("button", { class: "btn btn--primary" }, saveLabel);
+    d.replaceChildren(h("form", { novalidate: true, onsubmit: async e => { e.preventDefault(); if (sending) return; sending = true; const ok = await busy(go, "Saving", send); sending = false; if (ok) { d.close(); toast("Saved"); await guarded(refresh)(); } } },
+      h("div", { class: "dlg__head" }, h("h2", { id: "dlg-title" }, title), sub ? h("p", {}, sub) : null), h("div", { class: "dlg__body" }, fields.map(f => f.node), extra, advanced), out, h("div", { class: "dlg__foot" }, btn("Cancel", close, "btn--quiet"), tryIt, go)));
+    d.oncancel = e => { if (e.target !== d) return; e.preventDefault(); close(); };
+    // the browser lets a page refuse only the first of several Escapes: catch the key before it gets that far
+    d.onkeydown = e => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); if (!e.repeat) close(); };
+    d.onclose = () => { $$("#setbody [data-key]").find(e => e.dataset.key === opener)?.focus(); };      // the list may have been drawn again
+    d.showModal(); (all.find(f => f.control && !f.control.disabled) || { control: go }).control.focus();
+  }
+
+  function serverForm(p) {
+    const kinds = Object.entries({ openai: "Any OpenAI-compatible server or service", lmstudio: "LM Studio, started and loaded through its lms command", studioforge: "StudioForge, several models at once" });
+    if (p && p.type && !KIND[p.type]) kinds.push([p.type, p.type]);                    // set by hand in models.yaml: an edit must keep it
+    let known = p && p.name;
+    const keep = p ? " Leave empty to keep what is set now." : "";
+    const f = {
+      name: field("name", "Name", p ? "The name is fixed. To rename, add a new server and move its models." : "A short name that you will recognise.", input({ value: p ? p.name : "", placeholder: "deepseek", disabled: !!p })),
+      type: field("type", "Kind", "", select(kinds, (p && p.type) || "openai")),
+      url: field("base_url", "Address", "Starts with http:// or https:// and usually ends in /v1.", input({ value: (p && p.base_url) || "", placeholder: "http://127.0.0.1:1234/v1", inputmode: "url" })),
+      env: field("api_key_env", "Key variable", "The name of the environment variable that holds the key, never the key itself. Leave empty if none is needed.", input({ value: (p && p.api_key_env) || "", placeholder: "DEEPSEEK_API_KEY" })),
+      key: field("api_key", "Key for a local server", "Only for a server on your own network. It is stored in models.yaml as you type it." + keep, input({ type: "password", placeholder: "lm-studio" })),
+      many: field("concurrency", "Requests at once", "1 to 32. Empty lets CrucibleForge choose." + (p ? " Emptying it here keeps the number set now." : ""), input({ type: "number", min: 1, max: 32, value: (p && p.concurrency_set) || "", placeholder: "Automatic" })),
+      headers: field("headers", "Extra headers", "Sent with each request, written as JSON." + keep, input({ placeholder: '{"HTTP-Referer": "https://example.com"}' })),
+    };
+    const name = () => known || f.name.control.value.trim();
+    form({ title: p ? `Edit ${p.name}` : "Add a server", sub: p ? "" : "A program on your network or a hosted service.", fields: [f.name, f.type, f.url, f.env], more: [f.key, f.many, f.headers], moreHint: "Local key, requests at once, headers", saveLabel: p ? "Save changes" : "Add server",
+      async save() {
+        if (!known) { const n = need(f.name, "Give the server a name."); if (STATE.providers.some(x => x.name === n)) throw [f.name, "This name is taken. Edit that server instead, or choose another name."]; }
+        const url = need(f.url, "Enter the server's address."), many = f.many.control.value;
+        if (many && !(many >= 1 && many <= 32)) throw [f.many, "Enter a number from 1 to 32."];
+        await api("/api/providers", { name: name(), type: f.type.control.value, base_url: url, api_key_env: f.env.control.value.trim(), api_key: f.key.control.value, concurrency: many, headers: json(f.headers) });
+        delete tests[name()]; known = name(); f.name.control.disabled = true;
+      },
+      where: m => /base URL/.test(m) ? f.url : /API keys|api_key/.test(m) ? f.key : /concurrency/.test(m) ? f.many : /name|reserved/.test(m) ? f.name : null,
+      test: { label: "Save and test", saves: true, run: async () => { const r = await testServer(name()); return { ok: r.ok, text: "Saved. " + r.text }; } } });
+  }
+
+  /** The model id box with the server's own list under it. */
+  function modelId(server, value, disabled) {
+    const box = input({ value, placeholder: "deepseek-v4-flash", disabled }), f = field("model_id", "Model id", disabled ? "" : "The exact name the server knows the model by.", box), list = h("div", { class: "found", hidden: "hidden" });
+    let ids = [];
+    const draw = () => { const q = box.value.trim().toLowerCase(), hit = ids.includes(box.value) ? ids : ids.filter(i => i.toLowerCase().includes(q));
+      list.hidden = !ids.length; list.replaceChildren(...(hit.length ? hit.slice(0, 200).map(i => btn(i, () => { box.value = i; draw(); box.focus(); })) : [h("p", {}, "No listed model has this in its name.")])); $$("button", list).forEach(b => { b.className = ""; }); };
+    const go = btn("List models", () => busy(go, "Asking", async () => { f.error = ""; try { ids = (await api(`/api/discover?provider=${encodeURIComponent(server.control.value)}`)).models; draw(); if (!ids.length) f.error = "This server does not list its models. Type the id."; } catch (e) { f.error = `The list could not be read: ${e.message}`; } }));
+    if (!disabled) { const wrap = h("div", { class: "withbtn" }); box.replaceWith(wrap); wrap.append(box, go); wrap.after(list); box.addEventListener("input", draw); server.control.addEventListener("change", () => { ids = []; draw(); }); }
+    return f;
+  }
+  const serverPick = value => field("provider", "Server", "", select(STATE.providers.filter(p => !p.error).map(p => [p.name, p.name]), value));
+
+  function modelForm(m) {
+    const server = serverPick(m && m.provider); if (m) { server.control.disabled = true; if (server.control.selectedIndex < 0) server.control.append(h("option", { value: m.provider }, m.provider)), server.control.value = m.provider; }
+    const priceIn = input({ type: "number", step: "0.001", min: 0, value: m && m.price ? m.price.input : "", placeholder: "0.14" }), priceOut = input({ type: "number", step: "0.001", min: 0, value: m && m.price ? m.price.output : "", placeholder: "0.28" });
+    const money = field("price_in", "Price per million tokens, in US dollars", "A hosted model needs one, so the cost of a run can be counted. Leave empty for a local model." + (m && m.price && Object.keys(m.price).some(k => k !== "input" && k !== "output") ? " Its other price settings, such as for cached input, stay as they are in models.yaml." : ""), priceIn);
+    const pair = h("div", { class: "field--pair" }), outId = `f${++uid}`; priceIn.replaceWith(pair); priceOut.id = outId; priceIn.setAttribute("aria-label", "Price for input, per million tokens");
+    pair.append(h("label", {}, "Input", priceIn), h("label", { for: outId }, "Output", priceOut));
+    const f = {
+      name: field("name", "Name", m ? "Name, server and model id are fixed, because stored answers belong to them." : "How the model is called in the report.", input({ value: m ? m.name : "", placeholder: "deepseek-flash", disabled: !!m })),
+      server, id: modelId(server, m ? m.model_id : "", !!m), money,
+      context: field("context_length", "Context length", m ? "How many tokens the model can read at once. Empty uses the default in models.yaml." : "How many tokens the model can read at once.", input({ type: "number", min: 1, value: m ? m.context_length || "" : 32768 })),
+      body: field("extra_body", "Extra request settings", "Sent with each request, written as JSON.", input({ value: m && m.extra_body ? JSON.stringify(m.extra_body) : "", placeholder: '{"reasoning_format": "deepseek"}' })),
+      tags: field("tags", "Tags", m ? "Tags are set when a model is added, or in models.yaml." : "Words of your own, with commas between them.", input({ value: m ? (m.tags || []).join(", ") : "", placeholder: "remote, cheap", disabled: !!m })),
+    };
+    const was = { price: priceIn.value + "/" + priceOut.value, body: f.body.control.value };
+    form({ title: m ? `Edit ${m.name}` : "Add a model", fields: [f.name, f.server, f.id, f.money], more: [f.context, f.body, f.tags], moreHint: "Context length, extra request settings, tags", saveLabel: m ? "Save changes" : "Add model",
+      async save() {
+        const body = json(f.body), context = f.context.control.value;
+        if (context && !(context >= 1)) throw [f.context, "Enter a number of tokens, for example 32768."];
+        if (Number(priceIn.value) < 0 || Number(priceOut.value) < 0) throw [f.money, "A price cannot be below 0."];
+        if (!m) return api("/api/models", { name: need(f.name, "Give the model a name."), provider: f.server.control.value, model_id: need(f.id, "Enter the model's id, or list the server's models and choose one."), context_length: context, price_in: priceIn.value, price_out: priceOut.value, extra_body: body, tags: f.tags.control.value });
+        const change = { name: m.name, context_length: context };                      // only what changed: the rest of the entry stays as it is
+        if (was.price !== priceIn.value + "/" + priceOut.value) change.price = priceIn.value === "" && priceOut.value === "" ? null : { input: Number(priceIn.value), output: Number(priceOut.value) };
+        if (was.body !== f.body.control.value) change.extra_body = body;
+        return api("/api/models/update", change);
+      },
+      where: t => /model id/.test(t) ? f.id : /model name|already exists/.test(t) ? f.name : null,
+      test: { label: "Test model", run: async () => { f.id.error = ""; const id = f.id.control.value.trim(); if (!id) { f.id.error = "Enter a model id to test."; return null; } return testServer(f.server.control.value, id); } } });
+  }
+
+  function judgeForm() {
+    const server = serverPick(), id = modelId(server, ""), context = field("context_length", "Context length", "In tokens. Leave empty for the default.", input({ type: "number", min: 1, placeholder: "32768" }));
+    const thinks = h("input", { type: "checkbox", role: "switch", class: "switch" });
+    const think = { node: h("label", { class: "field--switch" }, h("span", {}, h("b", {}, "It thinks before it answers"), h("small", {}, "Gives a reasoning model room for its thoughts.")), thinks), control: thinks, set error(m) { /* a switch cannot be wrong */ } };
+    form({ title: "Add a judge", sub: "It joins the end of the list.", fields: [server, id, context, think], saveLabel: "Add judge", where: () => null,
+      save: async () => api("/api/judge-candidates", { candidates: [...(STATE.judge.candidates || []), { provider: server.control.value, model_id: need(id, "Enter the model's id, or list the server's models and choose one."), context_length: context.control.value || null, thinking: thinks.checked }] }) });
+  }
+
+  // ---------------------------------------------------------------- start
+  $("#tab-report").setAttribute("aria-selected", "true");
+  route(); boot(); pollLog();
 })();
