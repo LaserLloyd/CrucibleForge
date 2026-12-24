@@ -191,6 +191,7 @@ input[type=checkbox]:not(.ui-switch), input[type=radio] { width: 18px; height: 1
 /* ------------------------------------------------------------- dialogs */
 .ui-dialog { width: min(600px, calc(100vw - 32px)); max-height: min(860px, calc(100dvh - 48px)); padding: 0; overflow: auto; }
 .ui-dialog.small { width: min(440px, calc(100vw - 32px)); }
+@media (max-width: 599px) { dialog.ui-dialog.small { width: 100%; max-width: 100%; } }   /* a bottom sheet there, as wide as the screen */
 dialog[open], dialog form { display: flex; flex-direction: column; } dialog#dlg { overflow: hidden; } dialog form { min-height: 0; flex: 1; }
 .dlg__head { padding: 20px 20px 4px; }
 .dlg__head h2 { font-size: 1.25rem; font-weight: 650; }
