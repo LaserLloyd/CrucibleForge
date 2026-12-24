@@ -1,8 +1,9 @@
-"""The control page: it opens without building the generated questions, says what a run asks, and keeps to its token
-block (one place for colours, a dark and a light set, both readable)."""
+"""The control page: it opens without building the generated questions, says what a run asks, and takes its colours from
+the copy of ThemeForge alone (readable in every theme the page offers)."""
 from __future__ import annotations
 
 import collections
+import json
 import re
 import threading
 from pathlib import Path
@@ -19,6 +20,8 @@ STATIC = Path(__file__).resolve().parents[1] / "crucibleforge" / "gui" / "static
 CSS = (STATIC / "style.css").read_text(encoding="utf-8")
 JS = (STATIC / "app.js").read_text(encoding="utf-8")
 HTML = (STATIC / "index.html").read_text(encoding="utf-8")
+SHARED = STATIC / "ui-theme"
+MANIFEST = json.loads((Path(__file__).resolve().parents[1] / "forgeui.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -168,14 +171,35 @@ def test_a_job_says_whether_it_was_stopped(gui, monkeypatch):
     assert job["stopped"] is True and job["running"] is False and job["error"] is None
 
 
-@pytest.mark.parametrize("path", ["/", "/static/app.js", "/static/style.css"])
+@pytest.mark.parametrize("path", ["/", "/static/app.js", "/static/style.css", "/static/ui-theme/ui-theme.js", "/static/ui-theme/ui-theme.css"])
 def test_the_files_are_served_under_the_policy(gui, path):
     code, head, body = gui.req("GET", path)
     assert code == 200 and body
     assert "script-src" not in head["Content-Security-Policy"] and "default-src 'self'" in head["Content-Security-Policy"]
 
 
+@pytest.mark.parametrize("path", ["/static/ui-theme/files.json", "/static/ui-theme/../app.js", "/static/ui-theme/parts/core.md",
+                                  "/static/other/app.css", "/static/ui-theme/", "/static/ui-theme/../../server.py"])
+def test_nothing_else_is_served_from_the_copy(gui, path):
+    assert gui.req("GET", path)[0] == 404 or path.endswith("app.js")      # that one is the page's own script, by its name
+
+
 # ------------------------------------------------------------------ the page's part
+def test_every_file_of_the_copy_the_page_names_is_there():
+    named = re.findall(r'(?:src|href)="/static/ui-theme/([^"]+)"', HTML)
+    assert named == ["ui-theme.js", "ui-theme-base.css", "ui-components.css", "ui-theme.css"]     # the script first: no flash
+    assert set(named) == set(MANIFEST["files"]) and all((SHARED / n).is_file() for n in named)
+    assert HTML.index("ui-theme.js") < HTML.index("style.css") < HTML.index("ui-theme/ui-theme.css")
+
+
+def test_the_page_offers_the_themes_of_the_manifest():
+    given = dict(re.findall(r'data-([\w-]+)="([^"]*)"', re.search(r"<script src=\"/static/ui-theme/[^>]+>", HTML).group(0)))
+    want = MANIFEST["settings"]
+    assert given == {"themes": ",".join(want["themes"]), "default": want["default"], "default-dark": want["default_dark"],
+                     "default-light": want["default_light"], "storage-key": want["storage_key"]}
+    assert '"data-ui-theme-picker"' in JS
+
+
 def test_the_page_holds_no_script_and_loads_nothing_from_elsewhere():
     """default-src 'self' refuses inline script and handlers; a page that relies on one fails without a word."""
     assert not re.search(r"<script(?![^>]*\ssrc=)", HTML) and not re.search(r"\son[a-z]+=", HTML)
@@ -238,11 +262,20 @@ def test_every_category_has_a_plain_name():
     assert not [c for c in CATEGORIES if not re.search(rf"\b{re.escape(c)}: \"", JS)]
 
 
-# ------------------------------------------------------------------ the token block
-def _sets():
-    dark = re.search(r":root \{(.*?)\n\}", CSS, re.S).group(1)
-    light = re.search(r"@media \(prefers-color-scheme: light\) \{\s*:root \{(.*?)\n  \}", CSS, re.S).group(1)
-    return tuple(dict(re.findall(r"(--[\w-]+): (#[0-9a-f]{6});", s)) for s in (dark, light))
+# ------------------------------------------------------------------ colours
+def _tokens(theme):
+    """A theme's colours, with what the shared layer says for every theme under them."""
+    css = re.sub(r"/\*.*?\*/", "", (SHARED / "ui-theme.css").read_text(encoding="utf-8"), flags=re.S)
+    t = {}
+    for name in (":root", "[data-palette]", f'[data-palette="{theme}"]'):
+        for block in re.findall(rf"^{re.escape(name)} \{{(.*?)^\}}", css, re.S | re.M):
+            t.update((k, v.strip()) for k, v in re.findall(r"(--[\w-]+):\s*([^;]+);", block))
+    def value(name):
+        v = t[name]
+        while m := re.fullmatch(r"var\((--[\w-]+)\)", v):
+            v = t[m.group(1)]
+        return v
+    return value
 
 
 def _ratio(a, b):
@@ -254,22 +287,21 @@ def _ratio(a, b):
     return (x + .05) / (y + .05)
 
 
-def test_colours_live_in_the_two_sets_only():
-    dark, light = _sets()
-    assert dark and set(dark) == set(light)
-    assert len(re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[;, )])", CSS)) == len(dark) + len(light)
-    assert not re.search(r"\b(?:rgb|hsl)a?\(", CSS)
-    assert not re.search(r"#[0-9a-fA-F]{6}\b", JS)
-    known = set(re.findall(r"(--[\w-]+):", CSS))
-    assert set(re.findall(r"var\((--[\w-]+)", CSS)) <= known
+def test_the_page_has_no_colour_of_its_own():
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b(?=[;, )])", CSS) and not re.search(r"\b(?:rgb|hsl|oklch)a?\(", CSS)
+    assert not re.search(r"#[0-9a-fA-F]{6}\b", JS) and not re.search(r"z-index: \d", CSS)
+    known = set(re.findall(r"(--[\w-]+):", "".join((SHARED / n).read_text(encoding="utf-8") for n in ("ui-theme.css", "ui-theme-base.css"))))
+    own = set(re.findall(r"(--[\w-]+):", CSS))
+    assert not own & known, "a name of ThemeForge is given another value here"
+    assert set(re.findall(r"var\((--[\w-]+)", CSS)) <= known | own
 
 
-@pytest.mark.parametrize("which", [0, 1], ids=["dark", "light"])
-def test_the_text_can_be_read_on_every_surface(which):
-    t = _sets()[which]
-    grounds = ("--bg", "--surface", "--surface-2", "--field")
-    pairs = [(c, g, 4.5) for c in ("--text", "--text-2", "--text-3", "--accent", "--ok", "--warn", "--bad") for g in grounds]
-    pairs += [("--on-accent", "--accent", 4.5), ("--on-accent", "--accent-hover", 4.5), ("--bad", "--bad-surface", 4.5)]
-    pairs += [(c, g, 3) for c in ("--focus", "--line-strong") for g in grounds]       # edges of controls and the focus ring
-    low = [f"{a} on {b}: {_ratio(t[a], t[b]):.2f}" for a, b, least in pairs if _ratio(t[a], t[b]) < least]
+@pytest.mark.parametrize("theme", MANIFEST["settings"]["themes"])
+def test_the_text_can_be_read_on_every_surface(theme):
+    t = _tokens(theme)
+    grounds = ("--surface-0", "--surface-2", "--surface-3", "--surface-sunken")
+    pairs = [(c, g, 4.5) for c in ("--text-primary", "--text-secondary", "--text-tertiary", "--text-link", "--success-text", "--warning-text", "--danger-text") for g in grounds]
+    pairs += [("--on-accent", "--accent", 4.5)]
+    pairs += [(c, g, 3) for c in ("--focus-ring", "--border-strong") for g in ("--surface-0", "--surface-2")]     # edges of controls and the focus ring
+    low = [f"{a} on {b}: {_ratio(t(a), t(b)):.2f}" for a, b, least in pairs if _ratio(t(a), t(b)) < least]
     assert not low

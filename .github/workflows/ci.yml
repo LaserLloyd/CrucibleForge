@@ -53,6 +53,9 @@ jobs:
         run: |
           python3 scripts/scrub_check.py --commit-range \
             "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - name: The copy of ThemeForge is whole and unedited; on main, from a release
+        # Reads only this repository (docs/UI.md). Update the copy with ThemeForge's refresh command.
+        run: python3 scripts/themeforge/check.py ${{ github.ref == 'refs/heads/main' && '--release' || '' }}
       - name: Prove the scanner still works
         run: python3 scripts/scrub_check.py --selftest
 

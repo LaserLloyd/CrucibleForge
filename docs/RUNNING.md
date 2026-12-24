@@ -401,7 +401,7 @@ picks the models and the test (`bench` is preselected; `bench45`, the program's 
 be asked, and by which judge it is graded, before **Start benchmark**.
 **Results** holds the report, the stored answers and the head-to-head ranking. **Questions** lists every question.
 **Settings** holds the servers (`providers:` in `models.yaml`), the models with their prices, the judges, and where
-the files are. It follows the system's light or dark setting. The bonus questions are generated from a seed, which takes
+the files are, and under **Appearance** the theme: it follows the system's light or dark setting until you pick one. The bonus questions are generated from a seed, which takes
 a minute or two for all of them, so **Questions** names them first and builds them only when asked.
 
 A run or judge job started in the GUI is a background thread that holds the results folder's write lock, like the

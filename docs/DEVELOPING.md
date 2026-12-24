@@ -27,6 +27,7 @@ tests/               pytest, offline, includes full case verification
 models.example.yaml  registry template (copy to models.yaml, which is git-ignored)
 results/             outputs (git-ignored)
 profiles/bench.yaml  THE benchmark: case selection, budgets, judge, scoring weights
+forgeui.json         which parts of ThemeForge the control page carries (see UI.md)
 scripts/             scrub_check.py + hooks/ (see Publishing), queue-overnight.sh,
                      docker-smoke.sh, case-bank build scripts
 docs/                this documentation

@@ -24,6 +24,12 @@ the bonus fix below (it adds a function to `totals45.py`).
   profile cannot be read keeps the existing board. In the container image, `cf-jail` hands the scratch folder over by
   descriptor: a leftover graded program could swap in a link and have any file made writable. `run --fresh` archives only after the checks pass.
 
+- **The control page takes its look from ThemeForge 2.2.0.** Settings, Appearance offers nine themes, two of them high
+  contrast; without a choice the page follows the system's light or dark setting, as before. Switches show a tick or a
+  cross, so on and off are clear without colour. The page's own colours, buttons, switches and fields are gone;
+  its files are a copy in `crucibleforge/gui/static/ui-theme/`, which `scripts/themeforge/check.py` checks offline and one
+  command updates (`docs/UI.md`). The board and the reports are unchanged.
+
 - **The control page is redesigned.** Five plain parts (Overview, Run, Results, Questions, Settings), a light and a
   dark look that follow the system, a phone layout that no longer cuts off its buttons, keyboard use and visible focus
   throughout, and errors that stay beside the thing they are about. Settings has one section each for servers, models,

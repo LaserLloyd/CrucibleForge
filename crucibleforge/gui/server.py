@@ -412,8 +412,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, body, "text/html; charset=utf-8")
         if path.startswith("/static/"):
             name = os.path.basename(path)  # no traversal
-            f = STATIC_DIR / name
-            if not f.is_file():
+            shared = path == "/static/ui-theme/" + name          # the copy of ThemeForge; its records are not served
+            f = (STATIC_DIR / "ui-theme" if shared else STATIC_DIR) / name
+            if not f.is_file() or (shared and f.suffix not in (".js", ".css")):
                 return self._err(404, "not found")
             ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
             return self._send(200, f.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text") or "javascript" in ctype else ""))

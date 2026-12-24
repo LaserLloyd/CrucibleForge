@@ -28,7 +28,7 @@
   /** A message, with the `commands` in it set as code. */
   const said = m => String(m || "").split("`").map((part, i) => (i % 2 ? h("code", {}, part) : part));
   const card = (...rows) => h("div", { class: "card" }, rows);
-  const btn = (label, onclick, cls = "", props = {}) => h("button", { type: "button", class: ("btn " + cls).trim(), onclick, ...props }, label);
+  const btn = (label, onclick, cls = "", props = {}) => h("button", { type: "button", class: ("ui-btn " + cls).trim(), onclick, ...props }, label);
   /** Remember which control in a box has the keyboard; the function it returns gives the focus to its successor. */
   function hold(box) {
     const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
@@ -69,15 +69,15 @@
   }
   function toast(msg, bad = false) {
     const t = $("#toast");
-    t.replaceChildren(...said(msg)); t.classList.toggle("err", bad); t.hidden = false;
+    t.replaceChildren(h("span", { class: "ui-toast__text" }, said(msg))); t.classList.toggle("ui-toast--danger", bad); t.classList.toggle("ui-toast--success", !bad); t.hidden = false;
     clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, bad ? 9000 : 3500);
   }
   const guarded = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
   /** Run fn with the button busy, so a slow answer is not taken for a dead button. */
   async function busy(button, word, fn) {
     const label = button.textContent;
-    button.disabled = true; button.textContent = word;
-    try { return await fn(); } finally { button.disabled = false; button.textContent = label; }
+    button.disabled = true; button.setAttribute("aria-busy", "true"); button.textContent = word;
+    try { return await fn(); } finally { button.disabled = false; button.removeAttribute("aria-busy"); button.textContent = label; }
   }
 
   // ---------------------------------------------------------------- state
@@ -139,7 +139,7 @@
     lead.textContent = step[0]; go.textContent = step[1]; go.setAttribute("href", step[2]);
 
     const test = firstTest(), judge = test.judge, first = (STATE.judge.candidates || [])[0];
-    const check = btn("Check again", () => busy(check, "Checking", guarded(async () => { await api("/api/providers?refresh=1"); await refresh(); })), "btn--quiet btn--small", { "data-key": "recheck", id: "refreshprov" });
+    const check = btn("Check again", () => busy(check, "Checking", guarded(async () => { await api("/api/providers?refresh=1"); await refresh(); })), "ui-btn--ghost ui-btn--sm", { "data-key": "recheck", id: "refreshprov" });
     const servers = STATE.providers.length ? card(STATE.providers.map(p => h("div", { class: "row row--keep" },
       text(p.name, p.error ? h("span", { class: "error" }, p.error) : h("span", { class: "mono" }, p.base_url), keyMissing(p)), serverState(p))))
       : card(h("div", { class: "empty" }, h("b", {}, "No server yet"), "A server is the program or service that runs your models, such as LM Studio or a hosted API."));
@@ -147,14 +147,14 @@
       ? text("Judge", h("span", { class: "mono" }, judgeName(judge)), `${judge.provider ? `On ${judge.provider}. ` : ""}The test ${test.name} names it, and only its marks count on that board.`)
       : first ? text("Judge", h("span", { class: "mono" }, first.model_id), `On ${first.provider}.`) : text("Judge", h("span", { class: "error" }, "None yet. Open answers cannot be graded without one."));
     const results = STATE.results_models.length ? card(STATE.results_models.map(name => h("div", { class: "row row--keep" }, text(name),
-      h("a", { class: "btn btn--quiet btn--small", href: "#results/answers", onclick: () => { drill.model = name; }, "aria-label": `Answers of ${name}` }, "See answers"))))
+      h("a", { class: "ui-btn ui-btn--ghost ui-btn--sm", href: "#results/answers", onclick: () => { drill.model = name; }, "aria-label": `Answers of ${name}` }, "See answers"))))
       : card(h("div", { class: "empty" }, h("b", {}, "No results yet"), "Models you have run show up here."));
     fill($("#ov-body"),
       h("section", { class: "group" }, h("div", { class: "group__head" }, h("h2", {}, "Servers"), STATE.providers.length ? check : null), servers),
       h("section", { class: "group" }, h("div", { class: "group__head" }, h("h2", {}, "What a run uses")), card(
-        h("div", { class: "row row--keep" }, text("Models", on.length ? on.map(m => m.name).join(", ") : "None is on"), h("a", { class: "btn btn--quiet btn--small", href: "#settings/models", "aria-label": "Change the models" }, "Change")),
-        h("div", { class: "row row--keep" }, judgeRow, h("a", { class: "btn btn--quiet btn--small", href: "#settings/judges", "aria-label": "Change the judges" }, "Change")))),
-      h("section", { class: "group" }, h("div", { class: "group__head" }, h("h2", {}, "Results"), STATE.report_exists ? h("a", { class: "btn btn--quiet btn--small", href: "#results" }, "Open the report") : null), results));
+        h("div", { class: "row row--keep" }, text("Models", on.length ? on.map(m => m.name).join(", ") : "None is on"), h("a", { class: "ui-btn ui-btn--ghost ui-btn--sm", href: "#settings/models", "aria-label": "Change the models" }, "Change")),
+        h("div", { class: "row row--keep" }, judgeRow, h("a", { class: "ui-btn ui-btn--ghost ui-btn--sm", href: "#settings/judges", "aria-label": "Change the judges" }, "Change")))),
+      h("section", { class: "group" }, h("div", { class: "group__head" }, h("h2", {}, "Results"), STATE.report_exists ? h("a", { class: "ui-btn ui-btn--ghost ui-btn--sm", href: "#results" }, "Open the report") : null), results));
   }
 
   // ---------------------------------------------------------------- run
@@ -171,7 +171,7 @@
       const p = STATE.providers.find(x => x.name === m.provider) || {};
       return h("label", { class: "row row--pick" }, h("input", { type: "checkbox", name: "model", value: m.name, checked: pick.models.has(m.name), "data-key": "m:" + m.name, onchange: e => toggle(pick.models, m.name, e.target.checked) }),
         text(m.name, `On ${m.provider}${m.enabled ? "" : ", switched off in Settings"}`), p.alive === false ? serverState(p) : null);
-    }) : h("div", { class: "empty" }, h("b", {}, "No model yet"), "Add the models you want to test.", h("br"), h("a", { class: "btn", href: "#settings/models" }, "Add a model")));
+    }) : h("div", { class: "empty" }, h("b", {}, "No model yet"), "Add the models you want to test.", h("br"), h("a", { class: "ui-btn", href: "#settings/models" }, "Add a model")));
     fill($("#runprofiles"), (STATE.profiles || []).map(p => h("label", { class: "row row--pick" },
       h("input", { type: "radio", name: "profile", value: p.name, checked: p.name === pick.profile, disabled: !p.categories, "data-key": "p:" + p.name, onchange: () => { pick.profile = p.name; pick.cats = null; renderNarrow(); renderPlan(); } }),
       h("span", { class: "row__text" }, h("b", {}, p.name, p.name === STATE.default_profile ? h("span", { class: "tag" }, "The program's default") : null), h("small", {}, p.description), p.categories ? h("small", {}, sizeOf(p)) : null))));
@@ -343,10 +343,10 @@
   const loadReport = guarded(async () => {
     const [r, pw] = await Promise.all([api("/api/report"), api("/api/pairwise")]);
     if (r.md) $("#report").innerHTML = r.html;                       // rendered and escaped by the server
-    else fill($("#report"), card(h("div", { class: "empty" }, h("b", {}, "No report yet"), "It is written at the end of a run.", h("br"), h("a", { class: "btn", href: "#run" }, "Set up a run"))));
+    else fill($("#report"), card(h("div", { class: "empty" }, h("b", {}, "No report yet"), "It is written at the end of a run.", h("br"), h("a", { class: "ui-btn", href: "#run" }, "Set up a run"))));
     $("#reportwhen").textContent = r.mtime ? `Report written ${ago(r.mtime)}` : "Scores, stored answers and comparisons.";
     if (pw.md) $("#pairwise").innerHTML = pw.html;
-    else fill($("#pairwise"), card(h("div", { class: "empty" }, h("b", {}, "No comparison yet"), "Choose two or more models on the Run page, then Compare models.", h("br"), h("a", { class: "btn", href: "#run" }, "Go to Run"))));
+    else fill($("#pairwise"), card(h("div", { class: "empty" }, h("b", {}, "No comparison yet"), "Choose two or more models on the Run page, then Compare models.", h("br"), h("a", { class: "ui-btn", href: "#run" }, "Go to Run"))));
   });
   $("#reportonly").addEventListener("click", guarded(() => busy($("#reportonly"), "Rebuilding", async () => { await api("/api/report", {}); await loadReport(); toast("Report rebuilt"); })));
 
@@ -363,7 +363,7 @@
     const s = $("#drillmodel"), box = $("#drill"), failed = $("#drillfailed").checked;
     if (drill.model && STATE.results_models.includes(drill.model)) s.value = drill.model;
     const label = s.value; drill.shown = label;
-    if (!label) { $("#drillcount").textContent = ""; fill(box, card(h("div", { class: "empty" }, h("b", {}, "No answers yet"), "Run a model first, then read what it said here.", h("br"), h("a", { class: "btn", href: "#run" }, "Set up a run")))); return; }
+    if (!label) { $("#drillcount").textContent = ""; fill(box, card(h("div", { class: "empty" }, h("b", {}, "No answers yet"), "Run a model first, then read what it said here.", h("br"), h("a", { class: "ui-btn", href: "#run" }, "Set up a run")))); return; }
     $("#drillcount").textContent = "Loading";
     const r = await api(`/api/rows?model=${encodeURIComponent(label)}&failed=${failed ? 1 : 0}`);
     if (s.value !== label) return;                                    // another model was picked meanwhile
@@ -419,7 +419,7 @@
   for (const id of ["casefilter", "casecat", "caselevel"]) $("#" + id).addEventListener("input", () => { shown = 60; renderCases(); });
 
   // ---------------------------------------------------------------- settings
-  const SETS = [["servers", "Servers", "server", "Addresses, keys"], ["models", "Models", "model", "Which to test, prices"], ["judges", "Judges", "judge", "Who grades open answers"], ["about", "Files and version", "files", "Where things are kept"]];
+  const SETS = [["servers", "Servers", "server", "Addresses, keys"], ["models", "Models", "model", "Which to test, prices"], ["judges", "Judges", "judge", "Who grades open answers"], ["look", "Appearance", "look", "Light, dark and other themes"], ["about", "Files and version", "files", "Where things are kept"]];
   /** What a row's form holds beyond the words on the row, for the search. */
   const FIND = { server: "address url kind type key variable api key extra headers requests at once concurrency", model: "price cost input output context length extra request settings extra_body tags switch on off",
     judge: "model context length thinking order", more: "temperature samples readings max_tokens tokens" };
@@ -430,7 +430,7 @@
   function section(id, sub, action, ...body) {
     const [, title] = SETS.find(s => s[0] === id);
     return h("section", { class: "set", id: "set-" + id, "aria-labelledby": "sett-" + id }, h("div", { class: "set__head" },
-      h("div", {}, h("div", { class: "set__title" }, h("a", { class: "btn btn--quiet btn--icon set__back", href: "#settings", "aria-label": "Back to all settings", "data-key": "back:" + id }, icon("back")), h("h2", { id: "sett-" + id, tabindex: "-1" }, title)), h("p", { class: "sub" }, sub)), action), body);
+      h("div", {}, h("div", { class: "set__title" }, h("a", { class: "ui-btn ui-btn--ghost ui-btn--icon set__back", href: "#settings", "aria-label": "Back to all settings", "data-key": "back:" + id }, icon("back")), h("h2", { id: "sett-" + id, tabindex: "-1" }, title)), h("p", { class: "sub" }, sub)), action), body);
   }
   const group = (title, ...body) => h("div", { class: "group" }, title ? h("div", { class: "group__head" }, h("h3", {}, title)) : null, body);
   const empty = (title, line) => card(h("div", { class: "empty" }, h("b", {}, title), line));
@@ -439,45 +439,52 @@
     if (!STATE) return;
     if (!$("#setnav").children.length) $("#setnav").append(...SETS.map(([id, title, glyph, hint]) => h("a", { href: "#settings/" + id, "data-set": id }, icon(glyph), h("span", {}, title), h("small", {}, hint), icon("next"))));
     const opened = new Set($$("#setbody details[open]").map(d => d.id)), back = hold($("#setbody"));
-    fill($("#setbody"), servers(), models(), judges(), about());
+    fill($("#setbody"), servers(), models(), judges(), look(), about());
     for (const id of opened) { const d = document.getElementById(id); if (d) d.open = true; }
     showSetting(showSetting.now, true);
     back();                                       // only now is the section on the screen, and able to take the focus
   }
   function servers() {
-    return section("servers", "The programs and services that run your models.", btn("Add a server", () => serverForm(), "btn--primary", { "data-key": "addserver" }), STATE.providers.length ? group("", card(STATE.providers.map(p => {
-      const t = tests[p.name], test = btn("Test", () => busy(test, "Testing", async () => { tests[p.name] = await testServer(p.name); await guarded(refresh)(); }), "btn--quiet btn--small", { "data-key": "ptest:" + p.name, "aria-label": `Test ${p.name}` });
+    return section("servers", "The programs and services that run your models.", btn("Add a server", () => serverForm(), "ui-btn--primary", { "data-key": "addserver" }), STATE.providers.length ? group("", card(STATE.providers.map(p => {
+      const t = tests[p.name], test = btn("Test", () => busy(test, "Testing", async () => { tests[p.name] = await testServer(p.name); await guarded(refresh)(); }), "ui-btn--ghost ui-btn--sm", { "data-key": "ptest:" + p.name, "aria-label": `Test ${p.name}` });
       return h("div", { class: "row", "data-find": FIND.server }, text(p.name, p.error ? h("span", { class: "error" }, p.error) : h("span", { class: "mono" }, p.base_url),
         p.error ? null : [KIND[p.type] || p.type, `${count(p.concurrency, "request")} at once`, keyLine(p)].filter(Boolean).join(", "), keyMissing(p), t ? h("span", { class: t.ok ? "result" : "error", role: "status" }, t.text) : null),
         h("span", { class: "row__end" }, serverState(p), test,
-          btn("Edit", () => serverForm(p), "btn--quiet btn--small", { "data-key": "pedit:" + p.name, "aria-label": `Edit ${p.name}` }),
-          btn("Remove", () => remove(`Remove ${p.name}?`, "Its address and key setting are deleted from models.yaml. A server that a model or a judge still uses cannot be removed.", () => api("/api/providers", { name: p.name, base_url: "x", delete: true })), "btn--quiet btn--small", { "data-key": "pdel:" + p.name, "aria-label": `Remove ${p.name}` })));
+          btn("Edit", () => serverForm(p), "ui-btn--ghost ui-btn--sm", { "data-key": "pedit:" + p.name, "aria-label": `Edit ${p.name}` }),
+          btn("Remove", () => remove(`Remove ${p.name}?`, "Its address and key setting are deleted from models.yaml. A server that a model or a judge still uses cannot be removed.", () => api("/api/providers", { name: p.name, base_url: "x", delete: true })), "ui-btn--ghost ui-btn--sm", { "data-key": "pdel:" + p.name, "aria-label": `Remove ${p.name}` })));
     }))) : empty("No server yet", "Add LM Studio, StudioForge, Ollama, or any service with an OpenAI-compatible API."));
   }
   function models() {
-    return section("models", "What you can test. A model that is on is chosen for a run by default.", btn("Add a model", () => STATE.providers.some(p => !p.error) ? modelForm() : toast("Add a server first, then its models.", true), "btn--primary", { "data-key": "addmodel" }), STATE.models.length ? group("", card(STATE.models.map(m => {
+    return section("models", "What you can test. A model that is on is chosen for a run by default.", btn("Add a model", () => STATE.providers.some(p => !p.error) ? modelForm() : toast("Add a server first, then its models.", true), "ui-btn--primary", { "data-key": "addmodel" }), STATE.models.length ? group("", card(STATE.models.map(m => {
       const key = "mtoggle:" + m.name;
-      const sw = h("input", { type: "checkbox", role: "switch", class: "switch", checked: m.enabled, "data-key": key, "aria-label": `${m.name} is on`, onchange: async () => {
+      const sw = h("input", { type: "checkbox", role: "switch", class: "ui-switch", checked: m.enabled, "data-key": key, "aria-label": `${m.name} is on`, onchange: async () => {
         try { await api("/api/models/update", { name: m.name, enabled: sw.checked }); if (pick.models) { if (sw.checked) pick.models.add(m.name); else pick.models.delete(m.name); } mark(key); await refresh(); } catch (e) { sw.checked = !sw.checked; toast(e.message, true); }
       } });
       return h("div", { class: "row" + (m.enabled ? "" : " off"), "data-find": FIND.model }, text(m.name, h("span", {}, h("span", { class: "mono" }, m.model_id), ` on ${m.provider}`), [m.context_length ? `${tokens(m.context_length)} of context` : "", price(m.price), ...(m.tags || [])].filter(Boolean).join(", ")),
-        h("span", { class: "row__end" }, btn("Edit", () => modelForm(m), "btn--quiet btn--small", { "data-key": "medit:" + m.name, "aria-label": `Edit ${m.name}` }),
-          btn("Remove", () => remove(`Remove ${m.name}?`, "It leaves the list. Its stored results are kept.", () => api("/api/models/update", { name: m.name, delete: true })), "btn--quiet btn--small", { "data-key": "mdel:" + m.name, "aria-label": `Remove ${m.name}` }), saved(key), sw));
+        h("span", { class: "row__end" }, btn("Edit", () => modelForm(m), "ui-btn--ghost ui-btn--sm", { "data-key": "medit:" + m.name, "aria-label": `Edit ${m.name}` }),
+          btn("Remove", () => remove(`Remove ${m.name}?`, "It leaves the list. Its stored results are kept.", () => api("/api/models/update", { name: m.name, delete: true })), "ui-btn--ghost ui-btn--sm", { "data-key": "mdel:" + m.name, "aria-label": `Remove ${m.name}` }), saved(key), sw));
     }))) : empty("No model yet", "Add one that your server can load."));
   }
   function judges() {
     const own = usable().filter(p => p.judge), list = STATE.judge.candidates || [], j = STATE.judge;
     const save = guarded(async next => { await api("/api/judge-candidates", { candidates: next }); await refresh(); });
     const swap = (i, k) => { const l = list.slice(); [l[i], l[k]] = [l[k], l[i]]; save(l); };
-    return section("judges", "A judge is a model that grades open answers, such as stories.", btn("Add a judge", () => STATE.providers.some(p => !p.error) ? judgeForm() : toast("Add a server first, then the judge on it.", true), "btn--primary", { "data-key": "addjudge" }),
+    return section("judges", "A judge is a model that grades open answers, such as stories.", btn("Add a judge", () => STATE.providers.some(p => !p.error) ? judgeForm() : toast("Add a server first, then the judge on it.", true), "ui-btn--primary", { "data-key": "addjudge" }),
       own.length ? group("Each test's own judge", card(own.map(p => h("div", { class: "row" }, text(p.name, h("span", { class: "mono" }, judgeName(p.judge)), p.judge.provider ? `On ${p.judge.provider}` : "")))),
         h("p", { class: "fine under" }, "A run uses its test's judge unless you choose another. Only that judge's marks count on the board.")) : null,
       group("Fallback judges", list.length ? card(list.map((c, i) => h("div", { class: "row", "data-find": FIND.judge }, text(`${i + 1}. ${c.model_id}`, [`On ${c.provider}`, c.context_length ? `${tokens(c.context_length)} of context` : "", c.thinking ? "thinks before it answers" : ""].filter(Boolean).join(", ")),
-        h("span", { class: "row__end" }, h("button", { type: "button", class: "btn btn--quiet btn--icon", disabled: i === 0, "aria-label": `Move ${c.model_id} up`, "data-key": "jup:" + i, onclick: () => swap(i, i - 1) }, icon("up")),
-          h("button", { type: "button", class: "btn btn--quiet btn--icon", disabled: i === list.length - 1, "aria-label": `Move ${c.model_id} down`, "data-key": "jdown:" + i, onclick: () => swap(i, i + 1) }, icon("down")),
-          btn("Remove", () => remove(`Remove ${c.model_id}?`, "It is no longer used to grade answers.", () => api("/api/judge-candidates", { candidates: list.filter((_, k) => k !== i) })), "btn--quiet btn--small", { "data-key": "jdel:" + i, "aria-label": `Remove ${c.model_id}` }))))) : empty("No fallback judge", "Add one if you want to grade with a model of your own."),
+        h("span", { class: "row__end" }, h("button", { type: "button", class: "ui-btn ui-btn--ghost ui-btn--icon", disabled: i === 0, "aria-label": `Move ${c.model_id} up`, "data-key": "jup:" + i, onclick: () => swap(i, i - 1) }, icon("up")),
+          h("button", { type: "button", class: "ui-btn ui-btn--ghost ui-btn--icon", disabled: i === list.length - 1, "aria-label": `Move ${c.model_id} down`, "data-key": "jdown:" + i, onclick: () => swap(i, i + 1) }, icon("down")),
+          btn("Remove", () => remove(`Remove ${c.model_id}?`, "It is no longer used to grade answers.", () => api("/api/judge-candidates", { candidates: list.filter((_, k) => k !== i) })), "ui-btn--ghost ui-btn--sm", { "data-key": "jdel:" + i, "aria-label": `Remove ${c.model_id}` }))))) : empty("No fallback judge", "Add one if you want to grade with a model of your own."),
         h("p", { class: "fine under" }, "The first one that answers, and is not itself being tested, is used.")),
       h("details", { class: "card more", id: "judge-more" }, h("summary", {}, h("b", {}, "Advanced"), h("small", {}, "Temperature, readings, answer length")), [["Temperature", j.temperature ?? 0.1], ["Readings per answer", j.samples ?? 1], ["Longest judge answer", j.max_tokens ? tokens(j.max_tokens) : "The default"]].map(([k, v]) => h("div", { class: "row row--keep", "data-find": FIND.more }, text(k, "Set in models.yaml, under judge."), h("span", {}, String(v))))));
+  }
+  // Made once, because the list is drawn again after every change. The theme script fills it when it sees it and sets the
+  // theme on a change; "Saved" waits for that, since drawing the list first would put the old theme back.
+  const themePick = h("select", { class: "ui-select cf-theme", id: "theme", "data-ui-theme-picker": "", "data-key": "theme", onchange: () => setTimeout(() => { mark("theme"); renderSettings(); }) });
+  function look() {
+    return section("look", "How this page looks in this browser. The board and the reports keep their own look.", null, group("", card(h("div", { class: "row" },
+      h("label", { class: "row__text", for: "theme" }, h("b", {}, "Theme"), h("small", {}, "Match system follows the light or dark setting of this device."), saved("theme")), themePick))));
   }
   function about() {
     const line = (title, sub, value) => h("div", { class: "row row--stack" }, text(title, sub), h("span", { class: "mono" }, value));
@@ -528,7 +535,7 @@
   function ask(title, line, yes, { danger = false, no = "Cancel", act } = {}) {
     return new Promise(done => {
       const d = $("#ask"), out = h("p", { class: "dlg__out error", role: "alert" }), end = v => { d.onclose = null; d.close(); done(v); };
-      const go = btn(yes, async () => { if (!act) return end(true); try { await busy(go, "Working", act); end(true); } catch (e) { out.replaceChildren(...said(e.message)); } }, danger ? "btn--danger" : "btn--primary");
+      const go = btn(yes, async () => { if (!act) return end(true); try { await busy(go, "Working", act); end(true); } catch (e) { out.replaceChildren(...said(e.message)); } }, danger ? "ui-btn--danger" : "ui-btn--primary");
       d.replaceChildren(h("div", { class: "dlg__head" }, h("h2", { id: "ask-title" }, title), h("p", {}, said(line))), out, h("div", { class: "dlg__foot" }, btn(no, () => end(false)), go));
       d.onclose = () => { if (!d.open) done(false); }; d.showModal();      // open again: the event of an earlier question
     });
@@ -543,8 +550,8 @@
     const node = h("div", { class: "field" }, h("label", { for: id }, label), help, control, err);
     return { node, control, set error(m) { err.replaceChildren(...said(m)); err.hidden = !m; if (m) control.setAttribute("aria-invalid", "true"); else control.removeAttribute("aria-invalid"); } };
   }
-  const input = (props = {}) => h("input", { type: "text", autocomplete: "off", spellcheck: "false", ...props });
-  const select = (pairs, value) => { const s = h("select", {}, pairs.map(([v, l]) => h("option", { value: v }, l))); if (value !== undefined) s.value = value; return s; };
+  const input = (props = {}) => h("input", { type: "text", class: "ui-input", autocomplete: "off", spellcheck: "false", ...props });
+  const select = (pairs, value) => { const s = h("select", { class: "ui-select" }, pairs.map(([v, l]) => h("option", { value: v }, l))); if (value !== undefined) s.value = value; return s; };
   const json = f => { const v = f.control.value.trim(); if (!v) return null; try { const o = JSON.parse(v); if (o && typeof o === "object" && !Array.isArray(o)) return v; } catch (e) { /* said below */ } throw [f, 'Write it as JSON, for example {"name": "value"}.']; };
   const need = (f, message) => { const v = f.control.value.trim(); if (!v) throw [f, message]; return v; };
 
@@ -566,9 +573,9 @@
     }
     const advanced = more ? h("details", { class: "card more" }, h("summary", {}, h("b", {}, "Advanced"), h("small", {}, moreHint)), h("div", { class: "inner" }, more.map(f => f.node))) : null;
     const tryIt = test ? btn(test.label, () => busy(tryIt, "Testing", async () => { if (test.saves && !await send()) return; if (test.saves) await guarded(refresh)(); say("Testing"); const r = await test.run(); if (r) say(r.text, !r.ok); })) : null;
-    const go = h("button", { class: "btn btn--primary" }, saveLabel);
+    const go = h("button", { class: "ui-btn ui-btn--primary" }, saveLabel);
     d.replaceChildren(h("form", { novalidate: true, onsubmit: async e => { e.preventDefault(); if (sending) return; sending = true; const ok = await busy(go, "Saving", send); sending = false; if (ok) { d.close(); toast("Saved"); await guarded(refresh)(); } } },
-      h("div", { class: "dlg__head" }, h("h2", { id: "dlg-title" }, title), sub ? h("p", {}, sub) : null), h("div", { class: "dlg__body" }, fields.map(f => f.node), extra, advanced), out, h("div", { class: "dlg__foot" }, btn("Cancel", close, "btn--quiet"), tryIt, go)));
+      h("div", { class: "dlg__head" }, h("h2", { id: "dlg-title" }, title), sub ? h("p", {}, sub) : null), h("div", { class: "dlg__body" }, fields.map(f => f.node), extra, advanced), out, h("div", { class: "dlg__foot" }, btn("Cancel", close, "ui-btn--ghost"), tryIt, go)));
     d.oncancel = e => { if (e.target !== d) return; e.preventDefault(); close(); };
     // the browser lets a page refuse only the first of several Escapes: catch the key before it gets that far
     d.onkeydown = e => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); if (!e.repeat) close(); };
@@ -646,7 +653,7 @@
 
   function judgeForm() {
     const server = serverPick(), id = modelId(server, ""), context = field("context_length", "Context length", "In tokens. Leave empty for the default.", input({ type: "number", min: 1, placeholder: "32768" }));
-    const thinks = h("input", { type: "checkbox", role: "switch", class: "switch" });
+    const thinks = h("input", { type: "checkbox", role: "switch", class: "ui-switch" });
     const think = { node: h("label", { class: "field--switch" }, h("span", {}, h("b", {}, "It thinks before it answers"), h("small", {}, "Gives a reasoning model room for its thoughts.")), thinks), control: thinks, set error(m) { /* a switch cannot be wrong */ } };
     form({ title: "Add a judge", sub: "It joins the end of the list.", fields: [server, id, context, think], saveLabel: "Add judge", where: () => null,
       save: async () => api("/api/judge-candidates", { candidates: [...(STATE.judge.candidates || []), { provider: server.control.value, model_id: need(id, "Enter the model's id, or list the server's models and choose one."), context_length: context.control.value || null, thinking: thinks.checked }] }) });
