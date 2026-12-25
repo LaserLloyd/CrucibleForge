@@ -179,5 +179,5 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          uv run pytest -q -p no:xdist -rs tests/test_cf_jail_scratch.py | tee jail.out
+          uv run pytest -p no:xdist -rs tests/test_cf_jail_scratch.py | tee jail.out
           grep -q "1 passed" jail.out
