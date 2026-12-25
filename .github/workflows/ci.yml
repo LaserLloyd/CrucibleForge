@@ -173,3 +173,11 @@ jobs:
             cat verify-new.txt
             if [ "${{ runner.os }}" = "Linux" ]; then exit 1; fi
           fi
+      # Ubuntu's AppArmor rule denies chown inside an unprivileged user namespace, so the main run skips the
+      # test of the container jail's scratch hand-over. Lift the rule last, for this one test, and accept no skip.
+      - name: Tests (container jail scratch hand-over)
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          uv run pytest -q -p no:xdist -rs tests/test_cf_jail_scratch.py | tee jail.out
+          grep -q "1 passed" jail.out

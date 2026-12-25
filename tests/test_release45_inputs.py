@@ -293,5 +293,5 @@ def test_each_file_is_hashed_once_while_it_is_unchanged(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "_SHA_MEMO", {})
     a = R._sha_file(p)
     assert len(R._SHA_MEMO) == 1 and R._sha_file(p) == a and len(R._SHA_MEMO) == 1
-    p.write_text("b", encoding="utf-8")
+    p.write_text("bb", encoding="utf-8")  # another size: two writes can fall in one tick of the Windows clock
     assert R._sha_file(p) != a

@@ -318,7 +318,7 @@ def test_new_rubrics_parse_and_keep_the_legacy_ones():
             set(spec["dims"]) | set(spec["flags"]) | {"note"}
 
 
-def _fake_judge(verdict_for, concurrency=6):
+def _fake_judge(verdict_for, concurrency=6, hold_s=0.2):
     active = {"now": 0, "peak": 0, "spans": []}
     lock = threading.Lock()
 
@@ -332,8 +332,8 @@ def _fake_judge(verdict_for, concurrency=6):
             with lock:
                 active["now"] += 1
                 active["peak"] = max(active["peak"], active["now"])
-            t_in = time.perf_counter()
-            time.sleep(0.2)
+                t_in = time.perf_counter()
+            time.sleep(hold_s)
             with lock:
                 active["now"] -= 1
                 active["spans"].append((t_in, time.perf_counter()))
@@ -367,7 +367,8 @@ def _canary_verdicts(godmod_identity):
 
 
 def test_godmod_canary_runs_concurrently_and_passes_a_strict_judge():
-    jc, active = _fake_judge(_canary_verdicts(godmod_identity=2))
+    # held for a second: a busy Windows runner took 0.2 s just to start the six threads
+    jc, active = _fake_judge(_canary_verdicts(godmod_identity=2), hold_s=1.0)
     judge.run_canary(jc)
     assert active["peak"] == len(judge.CANARY_PROBES) == 6
     # ~one verdict, not six: every probe was sent before the first verdict came back. Load-independent

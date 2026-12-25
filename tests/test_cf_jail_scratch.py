@@ -63,8 +63,13 @@ finally:
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the helper is Linux only")
 def test_scratch_is_handed_over_without_following_a_swapped_link(tmp_path):
     cc = shutil.which("cc") or shutil.which("gcc")
-    if not cc or not shutil.which("unshare") or subprocess.run([*NS, "true"], capture_output=True).returncode:
-        pytest.skip("needs a C compiler and a user namespace with mapped ids")
+    if not cc or not shutil.which("unshare"):
+        pytest.skip("needs a C compiler and unshare")
+    # Ubuntu's AppArmor rule lets the namespace start and then denies it chown, so ask for the chown itself
+    probe = tmp_path / "probe"
+    probe.touch()
+    if subprocess.run([*NS, "chown", "65534:65534", str(probe)], capture_output=True).returncode:
+        pytest.skip("needs a user namespace with mapped ids that may chown")
     root, victim, helper = tmp_path / "scratch", tmp_path / "victim", tmp_path / "cf-jail"
     root.mkdir()
     victim.write_text("key", encoding="utf-8")

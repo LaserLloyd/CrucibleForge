@@ -697,7 +697,7 @@ def _append_transcript(label: str, row: dict) -> None:
     # str.splitlines ends a line at these three as well, and some readers use it: escaped, the row reads back everywhere
     for ch in ("\u2028", "\u2029", "\x85"):
         line = line.replace(ch, f"\\u{ord(ch):04x}")
-    with open(path, "a", encoding="utf-8") as f:
+    with open(path, "a", encoding="utf-8", newline="\n") as f:      # the same bytes on Windows as elsewhere
         if needs_nl:
             f.write("\n")
         f.write(line + "\n")
