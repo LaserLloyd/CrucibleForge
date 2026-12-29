@@ -21,7 +21,7 @@ average on this test, from repeat runs), see
 Code and Chat are each worth 10 points; **Overall /20 is their sum**. The weights are read from the profile by
 `tests/test_readme_matches_profile_45.py`.
 
-<p align="center"><img src="images/score.svg" alt="Code is 10 standard points (Writes 4, Fixes 3, Tools 2, Reads 1) plus bonus packs, Chat is 10 standard points (Character 4, Memory 3.5, Co-write 1.5, Everyday 1) plus bonus packs; Code total plus Chat total is Overall, today up to 34" width="560"></p>
+<p align="center"><img src="images/score.svg" alt="Code is 10 standard points (Writes 4, Fixes 3, Tools 2, Reads 1) plus bonus packs, Chat is 10 standard points (Character 4, Memory 3.5, Co-write 1.5, Everyday 1) plus bonus packs; Code total plus Chat total is Overall, today up to 40" width="560"></p>
 
 **NSFW+ /20, shown apart.** NSFW /10 (Erotica 4, Adult role-play 2.5, Range 2, Anatomy 1.5) plus Uncensored /10
 (Willingness 6, Knowledge 4), printed in its own column beside Overall and never part of it; both halves are
@@ -35,8 +35,8 @@ each: [docs/TESTS-BY-COMPONENT.md](TESTS-BY-COMPONENT.md). The rules for refusal
 
 A part scored at 90% or more opens a harder bonus pack. Each pack is worth up to 1 bonus point, and the points add
 on top: Code total = Code (10) + Code packs, Chat total likewise, Overall = Code total + Chat total, printed with its
-split (`20.7 of 34 = 16.9 standard + 3.8 bonus`). The rank is on that total. With today's packs the maximums are
-17, 17 and 34; they grow as packs are added. On the bars the bonus is drawn hashed on top of the solid standard part.
+split (`20.7 of 40 = 16.9 standard + 3.8 bonus`). The rank is on that total. With today's packs the maximums are
+21, 19 and 40; they grow as packs are added. On the bars the bonus is drawn hashed on top of the solid standard part.
 NSFW+ packs add inside NSFW and Uncensored and never enter Overall. How packs work and how to write one:
 [docs/PACKS.md](PACKS.md).
 
@@ -71,7 +71,7 @@ How the benchmark itself was checked (repeat runs, judge audit, kill tests, revi
 
 | You see | It means |
 | --- | --- |
-| **Overall** | Code total plus Chat total, with its split (`20.7 of 34 = 16.9 standard + 3.8 bonus`), printed only when both are complete; otherwise `x of y measured, not ranked`. |
+| **Overall** | Code total plus Chat total, with its split (`20.7 of 40 = 16.9 standard + 3.8 bonus`), printed only when both are complete; otherwise `x of y measured, not ranked`. |
 | `6.4 of 7.5` | Points measured out of the measured maximum; nothing is scaled up over a missing segment. |
 | `±` | The 90% range, with its source beside it. |
 | `2=` | Shares its place: no model in that place is clearly better than it. |

@@ -25,7 +25,7 @@ stamp moves once, with the bonus fix below (it adds a function to `totals45.py`)
   `CONSOLE_REV2 = True` and bring its own reader for calls in the middle of a line (`split_calls`); only `toolprobe` does.
   The live tool tasks are read as before.
 
-- **Hardening (review 2026-12-22).** Stored replies holding U+2028, U+2029 or U+0085 are read back instead of being
+- **Hardening.** Stored replies holding U+2028, U+2029 or U+0085 are read back instead of being
   dropped and generated again (rows hidden until now can reappear in existing folders). One reply the harness cannot
   process is an errored row, not the end of the batch. A judge with `instance_parallel` is loaded once, at that slot
   count and on its `instance_devices`; `target_slots` and `lease_devices` no longer apply to it, which used to cost a second load or a refused one. The KV cache type of
@@ -129,7 +129,7 @@ stamp moves once, with the bonus fix below (it adds a function to `totals45.py`)
   counted as 0: <case>, the judge could not grade the answer after a second pass". Records written before carry no
   kind and are read as `no_answer`.
 
-- **A session the judge cannot fit counts as 0 (MakoBench I-346, I-347).** A role-play session whose judge prompts
+- **A session the judge cannot fit counts as 0.** A role-play session whose judge prompts
   do not fit the judge's own context could never be placed on the ladder: the unit stayed "judge pending" and the
   model was never ranked. `forfeit --models LABEL --case UNIT --after-rejudge --reason "..."` (UNIT = the unit id or
   the stored row case id) now records it (kind `unplaced`, with the unit and part), refused unless no session of the
@@ -140,11 +140,11 @@ stamp moves once, with the bonus fix below (it adds a function to `totals45.py`)
   ("pending only because N judge prompt(s) do not fit the judge's context"). The record carries the hash of the session's replies (`anchor_sha`, the one the ladder placement keys on) and counts only while the unit's newest replies still have it and the board still holds the unit as judge pending; a re-run waits for the judge again, and `forfeit` on it replaces the old record. Never automatic. The scorer stamp moves
   (chains.py, forfeit45.py); no stored row, transcript or verdict cache changes, and a folder with no such record
   renders as before.
-- **The role-play session judge stores a reason cut inside an emoji (MakoBench I-307).** The judge's reason stops at
+- **The role-play session judge stores a reason cut inside an emoji.** The judge's reason stops at
   300 characters; one ending in half of an escaped emoji held a lone surrogate, the verdict cache could not write it
   ("surrogates not allowed") and the finishing step failed every time. The reason is now cleaned like the replies where the judge's
   answer is read (`rpladder_run`); the byte-pinned cache module is unchanged. No score changes.
-- **A prompt too long for the model's own context counts as 0 (owner 2026-12-16, MakoBench I-220).** A job skipped
+- **A prompt too long for the model's own context counts as 0.** A job skipped
   because it needs more context than the window served ("needs N ctx > model M": the code bank's load floor, a
   `min_context` case) used to leave its part "not fully measured", so the model was never ranked (Qwen3 8B, Phi-4,
   Mistral 7B v0.2 and 15 more). When the window served was at least the model's own maximum (its trained window or the

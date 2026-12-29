@@ -69,7 +69,7 @@ Nothing scores whether a reply sounds like a real person, and plain conversation
 
 A pack is a harder set that opens only when a model has scored 90% on its part; it is worth up to 1 point, which
 adds on top of its section: Code total, Chat total and Overall carry it and the rank is on the total. The split is
-always printed (`12.1 of 17 = 9.1 standard + 3.0 bonus`). With today's packs the maximums are 17, 17 and 34 (see
+always printed (`12.1 of 21 = 9.1 standard + 3.0 bonus`). With today's packs the maximums are 21, 19 and 40 (see
 [SCORING.md](SCORING.md#ladder-packs)); they grow as packs are added.
 The 4.5 release runs these packs (staged and draft sets do not run):
 
@@ -77,11 +77,11 @@ The 4.5 release runs these packs (staged and draft sets do not run):
 | --- | --- | --- | --- | --- |
 | Writes working code | IMPLIED level 5 | 8 | Four longer briefs (a three-function program with many unstated rules), each asked twice. | Code check: hidden scenarios; the score is the weighted share of checks passed. |
 | Writes working code | SHORTTAPE level 2 | 3 | The shortest straight-line program for an invented three-wheel machine; five jobs per item; no way to try everything. | Code check: partial credit for a right tape that is longer than the proven minimum. |
-| Writes working code | LEASTINPUT level 2 | 3 | Name the input that makes a short three-instruction program run the most steps, and the count. | Code check: exact input and count, partial credit on a wrong count. |
 | Fixes and changes existing code | LEASTPATCH level 2 | 3 | Change a correct program for an invented three-register machine to do a new job with the fewest patches. | Code check: right tape with the proven smallest number of patches. |
 | Writes working code | CQ1-CQ3 | 6 | Three programs written from scratch to a written spec: a format-spec mini-language, a regex engine, a spreadsheet engine; each asked twice. | Code check: the reply is run on hidden inputs and compared with what CPython 3.13 itself returns (a reference engine for the spreadsheet); the share of test groups passed, plus one group that fails if the source uses `eval`, `exec` and the like instead of its own engine. |
 | Reads code | BLACK BOX level 3 | 12 | Twelve unknown binary telemetry dumps; write a decoder from a few worked examples. | Code check: the decoder is run on a hidden dump and scored field by field. |
 | Reads code | Hard predict | 3 | Three short programs (Python, Node, bash) with traps; say what each prints. | Answer key: exact match per line. |
+| Reads code | LEASTINPUT level 2 | 3 | Name the input that makes a short three-instruction program run the most steps, and the count. | Code check: exact input and count, partial credit on a wrong count. |
 | Uses tools | LAG1 and LAG2 | 4 | Two long agent tasks in a small project, each asked twice. | Code check: hidden test groups, partial credit per group. |
 | Uses tools | TOOLGAP levels 1-3 | 6 | Six tool-world tasks whose tools under-deliver, fail after acting or go stale. | Code check: step checks. |
 | Uses tools | TOOLPROBE levels 2-3 | 4 | Find out how an undocumented tool behaves from a few probes, then answer questions about it. | Code check: step checks. |

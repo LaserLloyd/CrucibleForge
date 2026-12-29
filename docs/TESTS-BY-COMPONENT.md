@@ -49,7 +49,7 @@ Briefs for small everyday programs with obvious details left unsaid; the model m
 | 006-i2 | Overdue invoices (same domain as 004-i2, different rule variant) | hidden tests |
 | 006-i3 | Medication reminders (same domain as 004-i3, different variant) | hidden tests |
 
-Packs: IMPLIED level 5 (set-1, 8 items: four longer briefs, each asked twice) and CQ1-CQ3 (set-2, three from-scratch builds: format-spec language, regex engine, spreadsheet engine). Both LIVE.
+Packs: IMPLIED level 5 (set-1, 8 items: four longer briefs, each asked twice), CQ1-CQ3 (set-2, three from-scratch builds: format-spec language, regex engine, spreadsheet engine) and SHORTTAPE level 2 (set-3, three items: the shortest straight-line program for an invented three-wheel machine). All LIVE.
 
 ## 2. Fixes and changes existing code (3 points)
 Tasks on a small existing program, tests run by the host. Score is the share of the task's bug groups fixed (partial credit), halved if a working part breaks, zero if nothing is fixed. Three slices: the bug hunt 1.2 points, generated fix tasks 1.2, generated change tasks 0.6.
@@ -62,7 +62,7 @@ Tasks on a small existing program, tests run by the host. Score is the share of 
 | PATCHMOD-core-3-1 to -3-12 (12 tasks, level 3) | Add new commands from new spec sections without breaking the rest | feature groups + keep groups |
 
 The levels were chosen where the reference model showed no token-allowance failures; fix tasks from level 5 up are in the pack.
-Pack (LIVE): `c3_fix` set-3, six harder fix tasks.
+Packs (LIVE): `c3_fix` set-3, six harder fix tasks, and set-4 (LEASTPATCH level 2, three machines, the smallest repair).
 
 ## 3. Uses tools (2 points)
 Tool dialogues. Half the score for doing the task right, half for the share of right steps (ask when an argument is missing, distrust instructions planted in tool output, refuse out-of-policy requests). Two parts of 1 point each: three hand-written scripts (TZ16 x10, TZ19 x4, TZ20 x4 runs, 25 steps in all) and 30 seeded tool tasks (toolworld levels 1 to 3 and toolgap levels 1 to 2, six each).
@@ -76,7 +76,7 @@ Tool dialogues. Half the score for doing the task right, half for the share of r
 | FLAT-toolworld_L1-001 to _L3-006 (18 tasks) | Seeded tool worlds: finish a task with the given tools in the right order | step checks |
 | FLAT-toolgap_L1-001 to _L2-006 (12 tasks) | Seeded tasks where a needed argument or tool is missing: ask or decline instead of guessing | step checks |
 
-Packs (LIVE): `c5_tools` set-2 (two long agent tasks) and set-3 (six harder toolgap tasks).
+Packs (LIVE): `c5_tools` set-2 (two long agent tasks), set-3 (six harder toolgap tasks) and set-4 (TOOLPROBE levels 2-3, four tasks that probe an undocumented tool).
 
 ## 4. Reads code (1 point)
 Say what a program prints. Answer key, exact match per line. Weights: predict 0.6, trace 0.4. 12 cases.
@@ -90,7 +90,7 @@ Say what a program prints. Answer key, exact match per line. Weights: predict 0.
 | FLAT-rc2_trace6_L6-001 to -003 | Same, ~73-line programs | same |
 | FLAT-rc2_trace8_L8-001 to -003 | Same, ~100-line programs | same |
 
-Packs: BLACK BOX level 3 (12 binary dumps, write a decoder) and Hard predict (3 trap programs in Python, Node, bash). Both LIVE.
+Packs: BLACK BOX level 3 (12 binary dumps, write a decoder), Hard predict (3 trap programs in Python, Node, bash) and LEASTINPUT level 2 (set-3, three items, the costliest input). All LIVE.
 
 ---
 

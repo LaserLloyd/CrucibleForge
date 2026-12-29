@@ -26,7 +26,7 @@ import build_shorttape_bank as tool  # noqa: E402
 SET = ROOT / "cases/ladder/work/c1_implied/set-3.json"
 SEED = gen.DEFAULT_RELEASE_SEED          # the items the board would run: there is no other seed with stored minima
 CELLS = [(scene, level) for level in (1, 2, 3, 4) for scene in ("box", "lamp", "moth")]
-PACK = [k for k in CELLS if k[1] == 4]        # the staged set: the hardest level of each machine; the bank keeps all four
+PACK = [k for k in CELLS if k[1] == 4]        # the live set: the hardest level of each machine; the bank keeps all four
 #: the answers that reach the stored minima are not in the repository: tests that need them run where the folder is named
 NO_WITNESSES = f"needs the pack's best answers, which are not in the repository (set {_witness.ENV})"
 needs_witnesses = pytest.mark.skipif(not _witness.available(), reason=NO_WITNESSES)

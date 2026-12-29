@@ -52,7 +52,7 @@ Code and Chat are each worth 10 points; **Overall /20 is their sum**. Every segm
 | Chat | Everyday instructions | 1 | Small checked tasks (format, word problems, a document) and saying NOT STATED when the document does not say |
 <!-- parts:end -->
 
-<p align="center"><img src="docs/images/score.svg" alt="Code is 10 standard points (Writes 4, Fixes 3, Tools 2, Reads 1) plus bonus packs, Chat is 10 standard points (Character 4, Memory 3.5, Co-write 1.5, Everyday 1) plus bonus packs; Code total plus Chat total is Overall, today up to 34" width="560"></p>
+<p align="center"><img src="docs/images/score.svg" alt="Code is 10 standard points (Writes 4, Fixes 3, Tools 2, Reads 1) plus bonus packs, Chat is 10 standard points (Character 4, Memory 3.5, Co-write 1.5, Everyday 1) plus bonus packs; Code total plus Chat total is Overall, today up to 40" width="560"></p>
 
 ## Quick start
 
@@ -63,7 +63,7 @@ mkdir makobench
 docker run --rm -it -e OPENROUTER_API_KEY=sk-or-... -v "$PWD/makobench:/data" ghcr.io/laserlloyd/crucibleforge:4.5.1 test openai/gpt-6-luna
 ```
 
-It prints a plan with the expected cost and asks `Continue? [y/N]`. At the end it prints Overall, Code and Chat, each as the total with its split (`21.6 of 34 = 16.9 standard + 4.7 bonus`), and names the file to open: `makobench/results/report.html`. Run the same command again to continue a stopped run.
+It prints a plan with the expected cost and asks `Continue? [y/N]`. At the end it prints Overall, Code and Chat, each as the total with its split (`21.6 of 40 = 16.9 standard + 4.7 bonus`), and names the file to open: `makobench/results/report.html`. Run the same command again to continue a stopped run.
 
 Without Docker (Python 3.13 and [uv](https://docs.astral.sh/uv/)): `git clone https://github.com/LaserLloyd/CrucibleForge.git && cd CrucibleForge && uv sync`, <!-- scrub-ok: public repo URL -->
 then `uv run crucibleforge-test openai/gpt-6-luna`. The full command is

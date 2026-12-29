@@ -433,8 +433,7 @@ def test_grading_time_stays_linear_on_long_hostile_replies():
 
 # ------------------------------------------------------------------ no-model players
 def test_no_model_players_stay_low(items):
-    """Echo, refusal, constants and the two simple readers. The open mark is not tested here: answering 0.3 to
-    everything averaged 0.257 on the draft's level 4 pilot items, above the 0.25 limit (docs/PACKS.md)."""
+    """Echo, refusal, constants and the two simple readers all stay under 0.25 on the set items."""
     fam = gen.get("hearsay")
     scores: dict = {}
     for s, m in items.items():

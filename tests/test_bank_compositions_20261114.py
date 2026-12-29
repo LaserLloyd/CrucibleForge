@@ -296,12 +296,12 @@ def test_rc1_main_routing_and_packs(monkeypatch):
 @pytest.mark.live_ladder      # reads the live cases/ladder packs (conftest guard)
 def test_rc1_main_ladder_packs_reproduce_measured_instances(monkeypatch):
     """The pack set files reuse today's measured flat instances byte for byte (generator + seed_case), sit under
-    rc1-main's own part keys (main-routed never sees them), and the Chat pack is staged until its rows land."""
+    rc1-main's own part keys (main-routed never sees them), and all the pack sets here are live."""
     import copy, json, pathlib
     from crucibleforge import gen as _gen
     prof = _load(monkeypatch, "rc1-main")
     sets = ladder.discover(prof, staged=True)
-    # c1 set-3 (level 2) = SHORTTAPE, staged; h6 set-4 (level 2) = ONESTORE, staged; set-5 (level 3) = HEARSAY, staged; c2 set-3 (level 2) = LEASTINPUT, staged; c3 set-4 (level 2) = LEASTPATCH, staged. c2 set-2 closed (draft); c5 set-1 (PROBE) deleted; c5 set-2 = LAG1-2 (PACKS2, 2026-11-15). Integration 2026-11-20:
+    # c1 set-3 (level 2) = SHORTTAPE; h6 set-4 (level 2) = ONESTORE; set-5 (level 3) = HEARSAY; c2 set-3 (level 2) = LEASTINPUT; c3 set-4 (level 2) = LEASTPATCH (all live). c2 set-2 closed (draft); c5 set-1 (PROBE) deleted; c5 set-2 = LAG1-2 (PACKS2, 2026-11-15). Integration 2026-11-20:
     # c1 set-2 = CQ1-3, c5 set-3 = TOOLGAP, h6 set-3 = EVERYGAP (live); c3 set-2 = PATCHTOUGH (staged, moved to cases/staged/work/c3_fix
     # in stamp-2 item D so it is outside discovery; rc1-main is the one composition with a c3_fix part). c3 set-1 (PATCHGAP, staged) left cases/ladder in the integration fix pass, as the
     # PROBE draft did: its render cost >145 s in every process that loads cases
@@ -442,7 +442,7 @@ def test_rc1_main_is_an_internal_candidate_labels_and_points_only(monkeypatch):
     # PROBE (c5 set-1): its reference was too weak to anchor the ladder, so it failed verify; deleted rather
     # than kept as a closed draft (lead 2026-11-15)
     assert not (pathlib.Path(__file__).parents[1] / "cases/ladder/work/c5_tools/set-1.json").exists()
-    assert [s["n"] for s in ladder.discover(prof, staged=True)["work/c2_trace"]] == [1, 3]   # 3 = LEASTINPUT, staged (level 2)
+    assert [s["n"] for s in ladder.discover(prof, staged=True)["work/c2_trace"]] == [1, 3]   # 3 = LEASTINPUT, live (level 2)
     fx = json.loads((pathlib.Path(__file__).parent / "fixtures" / "rc1_main_rc1_tree_instances.json").read_text(encoding="utf-8"))
 
     def key(c):

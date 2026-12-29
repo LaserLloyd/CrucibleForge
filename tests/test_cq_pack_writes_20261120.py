@@ -1,7 +1,7 @@
 """CQ1-CQ3 as the second pack of the Writes part (packs lane, 2026-11-20), and the kill test that made it safe:
 adding a pack set file changes no scorer stamp, no grader stamp of an existing case, no suite hash and no standard
 set of the release composition. (The same was shown on rendered boards of four stored folders: Code, Chat, Overall
-and report.json standard points identical; only bootstrap margins moved, see PACKS-LANE-45.md.)"""
+and report.json standard points identical; only bootstrap margins moved.)"""
 from __future__ import annotations
 
 import copy

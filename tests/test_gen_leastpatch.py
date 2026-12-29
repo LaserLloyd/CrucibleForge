@@ -29,7 +29,7 @@ SET = ROOT / "cases/ladder/work/c3_fix/set-4.json"
 BANK_FILE = ROOT / "crucibleforge/gen/_leastpatch_bank.json"
 PARITY = ROOT / "tests/fixtures/leastpatch_parity.json"
 SEED = gen.DEFAULT_RELEASE_SEED          # the items the board would run: there is no other seed with stored minima
-PACK = [(scene, 5) for scene in ("parrot", "bell", "cafe")]                      # the staged set
+PACK = [(scene, 5) for scene in ("parrot", "bell", "cafe")]                      # the live set
 SPARES = [(scene, 4) for scene in ("parrot", "bell", "cafe")]                    # in the bank, not in the set
 CELLS = PACK + SPARES
 #: how the task text differs from the draft's: (the words printed here, what the draft printed there), and nothing else

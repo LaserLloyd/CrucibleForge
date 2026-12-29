@@ -28,7 +28,7 @@ CELLS = [(scene, level, x) for level in (1, 2) for scene in ("harbour", "lift", 
 pytestmark = [pytest.mark.live_ladder, pytest.mark.shipping_default]   # the live cases/ladder packs, bench45 as shipped
 
 
-#: the staged set: the hard level of each scene (the family deals both levels)
+#: the live set: the hard level of each scene (the family deals both levels)
 PACK = [(scene, 2, "A") for scene in ("harbour", "lift", "marble")]
 #: added to the printed reply limit after the items were fixed
 CEILING = ", or your model's own output limit, if that is lower"

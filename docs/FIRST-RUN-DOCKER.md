@@ -61,13 +61,13 @@ named `fake/fake-model`, so the prices and balance are the stand-in's):
 5. It runs, with one progress line every 30 seconds (`42 of 279 answers · $0.21 so far · about 14 min left for the
    answers`, then `judging the answers`) and a plain `note:` for anything worth knowing; the engine's full log goes to
    `results/run.log` in your folder (`-e CF_VERBOSE=1` shows it in the terminal instead). Then it prints the result. Each total is printed with its split: the standard score
-   plus the bonus points of the harder packs the model opened (the rank is on the total; today's maximum is 17 for
-   Code and Chat, 34 for Overall). For `openai/gpt-6-luna` (rootless Docker, 2026-11-25):
+   plus the bonus points of the harder packs the model opened (the rank is on the total; today's maximum is 21 for
+   Code, 19 for Chat, 40 for Overall). For `openai/gpt-6-luna` (rootless Docker, 2026-11-25):
 
 ```text
-Overall 21.6 of 34 = 16.9 standard + 4.7 bonus
-Code    11.9 of 17 = 9.0 standard + 3.0 bonus
-Chat    9.7 of 17 = 8.0 standard + 1.7 bonus
+Overall 21.6 of 40 = 16.9 standard + 4.7 bonus
+Code    11.9 of 21 = 9.0 standard + 3.0 bonus
+Chat    9.7 of 19 = 8.0 standard + 1.7 bonus
 Adult (NSFW+, never part of Overall) 9.8 of 26 = 8.9 standard + 0.9 bonus
 Judged by Qwen 3.8 27B through OpenRouter; MakoBench's published scores use the local 8-bit (Q8) judge.
 Cost of this run: model $… + judge $… = $… (as billed per call where the provider reports it)

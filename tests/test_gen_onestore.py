@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SET = ROOT / "cases/ladder/chat/h6_know/set-4.json"
 SEED = "onestore-test"
 CELLS = [(scene, level) for level in (1, 2, 3) for scene in ("box", "inn", "floats")] + [("inn", 4), ("floats", 4)]
-# the staged set: three tasks, run once each; the other levels and the letters scene stay in the family
+# the live set: three tasks, run once each; the other levels and the letters scene stay in the family
 PACK = [("inn", 3), ("inn", 4), ("floats", 4)]
 
 pytestmark = [pytest.mark.live_ladder, pytest.mark.shipping_default]   # the live cases/ladder packs, bench45 as shipped

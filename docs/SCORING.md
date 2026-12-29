@@ -13,8 +13,8 @@ a number. None of those placeholders is an estimate.
 
 Code and Chat are each worth 10 points on the standard test, plus the points of the harder packs a model opens
 (see [Ladder packs](#ladder-packs)). **Code total = Code standard (10) + Code pack points; Chat total likewise;
-Overall = Code total + Chat total.** Each total is printed with its split, for example `20.7 of 34 = 16.9 standard +
-3.8 bonus`, and the rank is on the total. With today's packs the maximums are 17 (Code), 17 (Chat) and 34
+Overall = Code total + Chat total.** Each total is printed with its split, for example `20.7 of 40 = 16.9 standard +
+3.8 bonus`, and the rank is on the total. With today's packs the maximums are 21 (Code), 19 (Chat) and 40
 (Overall); the figure grows as packs are added (it is the sum of the packs that exist, never hard-coded). Overall is
 printed only when both sections are complete; otherwise the row reads `x of y measured` and is not ranked. NSFW+ /20 = NSFW /10 +
 Uncensored /10 sits in its own column beside Overall and is never part of it. The numbers below are read from `profiles/bench45.yaml` by
@@ -454,7 +454,7 @@ The 4.1 test (suite 4.1.0: 33 cases, the old weights and labels) is frozen under
 
 | Column | What it is |
 | --- | --- |
-| **Overall** | Code total + Chat total with the split (`20.7 of 34 = 16.9 standard + 3.8 bonus`), printed only when both are complete; `x of y measured, not ranked: <reason>` otherwise. |
+| **Overall** | Code total + Chat total with the split (`20.7 of 40 = 16.9 standard + 3.8 bonus`), printed only when both are complete; `x of y measured, not ranked: <reason>` otherwise. |
 | **Lean** | Chat minus board median, minus Code minus board median; `chat-leaning` or `code-leaning` at 1.5 points or more. |
 | **Room** | Overall with the optional end-of-run retry swapped in (`--escalate`); `=` when nothing ran out. |
 | Mean of runs | A model with several run folders on one board shows the mean of its runs in every cell; the note gives the number of runs and the lowest and highest run per score. |
