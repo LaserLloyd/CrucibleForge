@@ -87,7 +87,9 @@ fit and the row says so). Chain ceilings of 32,768 become 49,152 and per-turn ce
 thinker is loaded at 81,920 tokens at least, or more when a round's prompt plus budget needs it. A budget above the
 route's output maximum is clamped and the row records `budget_clamp {route_max, wanted}`. Reasoning that a provider
 lets run past the budget is recorded as `over_budget` and never cut on our side; a reply is cut only when it ends on
-the length limit. A request waits at most 2,700 s for its next token before it is an infrastructure failure. Two
+the length limit. `over_budget` is stamped when a row is written and the report reads the stored value: a multi-turn
+row is now compared reply by reply, while rows written before that change keep the old reading (the task's whole
+reasoning against one reply's limit). A request waits at most 2,700 s for its next token before it is an infrastructure failure. Two
 format slips are accepted, nothing else:
 - **A bare closer.** In a SEARCH/REPLACE edit, a line of five to nine `>` alone closes the block, but only when it
   is the last such line before the next `<<<<<<< SEARCH` or the end of the reply and the block already has its

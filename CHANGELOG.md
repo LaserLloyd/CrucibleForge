@@ -8,8 +8,22 @@ rename.
 
 ## Unreleased (after 4.5.1)
 
-No test question, calibration, weight or mark changed and no grader stamp moves. The scorer stamp moves once, with
-the bonus fix below (it adds a function to `totals45.py`).
+No test question of a running test, no calibration, weight or mark changed and no existing grader stamp moves. The scorer
+stamp moves once, with the bonus fix below (it adds a function to `totals45.py`).
+
+- **Six bonus packs, staged (off).** Shortest tape (`shorttape`, Writes working code, level 2), The smallest repair
+  (`leastpatch`, Fixes and changes existing code, level 2), The costliest input (`leastinput`, Reads and traces code,
+  level 2), One store, many orders (`onestore`, Everyday instructions, level 2), Unreliable witnesses (`hearsay`,
+  Everyday instructions, level 3) and a further tools pack, "find out first" (`toolprobe`, Uses tools, level 3). All are
+  graded by code, no judge. They run only with `--include-staged` and a scratch results folder; without it nothing a run
+  asks or scores changes. Families, limits and scoring: `docs/PACKS.md`.
+- **Best answers kept out.** `shorttape` and `leastpatch` are served from stored banks, which hold the tasks and the proven
+  minimum per job but not the answers that reach it. `$CRUCIBLEFORGE_PACK_WITNESSES` names a folder that has them; only
+  `reference()`, `mutants()`, the build tools and some tests need it. The answers can still be computed from what is public
+  (the machines and the search programs): this stops copying, not searching.
+- **Console revision for generator families.** A console family can ask for the 4.5.1 console rules with
+  `CONSOLE_REV2 = True` and bring its own reader for calls in the middle of a line (`split_calls`); only `toolprobe` does.
+  The live tool tasks are read as before.
 
 - **Hardening (review 2026-12-22).** Stored replies holding U+2028, U+2029 or U+0085 are read back instead of being
   dropped and generated again (rows hidden until now can reappear in existing folders). One reply the harness cannot
@@ -66,6 +80,31 @@ the bonus fix below (it adds a function to `totals45.py`).
   figure in SCORING.md is that same estimate for two single runs, not the board's tie rule. No number, formula or
   stored result changed.
 
+- **Case hash of staged pack questions.** The loader's staged mark is no longer part of a case's hash, so a row made
+  while its set was staged stays current when the set goes live. The 24 questions of the sets already staged on `dev`
+  (KNOWGAP, SCENE_SPEC, HEAT_SCHEDULE, THEME_W, UNC_KNOW) therefore get a new hash: rows made for them while staged
+  now read as stale. Live sets are unaffected.
+- **Regrading after a grader change.** `python -m crucibleforge.regrade` now also regrades stored pack rows whose
+  case is unchanged but whose `grader_stamp` is stale, for the families `shorttape`, `onestore`, `hearsay`,
+  `leastinput` and `leastpatch` only, when `--part` names the part, and writes them only with an explicit
+  `--results DIR` (new option). The row must record what would be sent now; judged and adult-page rows are refused.
+  It works offline, so a hosted model needs `max_output_tokens` configured for this. Its text and `--json` output
+  have two new statuses, `stale` and `unstamped`, and can say `refused` for a row that was `current` before. The
+  results folder is now resolved once, before any row is read.
+- **Pack row check.** New: `python tools/pack_rows_check.py FOLDER` says for each stored pack row of a run folder
+  whether it is `VALID`, `REGRADE`, `UNVERIFIED` or `RERUN`, offline and without writing; the folder needs a
+  `MANIFEST.json` (the tool's docstring lists its fields).
+- **Staged pack runs.** `run --include-staged --cases ID` now accepts the ids of staged pack questions, with their
+  set's limits. The first staged run prepares a new or empty `--results` folder, as `docs/PACKS.md` said it would:
+  only with `--include-staged` on the command line (the environment variable alone prepares nothing), and never a
+  folder `$CRUCIBLEFORGE_RESULTS` already named or one inside a live results folder. A folder inside a live results
+  folder is no scratch folder even when marked.
+- **Cut replies on multi-turn rows.** New rows of console, agent and scripted-tool tasks record `replies_cut` when
+  replies of the task stopped at the limit. Report only: what counts as cut for scoring is unchanged.
+- **Thought past the budget.** New multi-turn rows are compared reply by reply with the limit each reply was sent
+  (`reply_over_budget`), not the task's whole reasoning against one limit. Stored rows keep their stamp.
+- **Log lines.** The reply limit actually sent is logged; the thinking-cap lines say that a case or pack with its own
+  limit is sent that limit; first runs are no longer called re-runs.
 - **Release gate.** The `pre-push` hook now refuses a push to `main` or of a `v*` tag unless the CI workflow has a
   successful run for that exact commit (`scripts/ci_status.py <sha>` shows the status; a cancelled job is not green;
   `CF_RELEASE_WITHOUT_CI=<reason>` is the knowing override). Pushes to `dev` and `rc*` are not gated.
