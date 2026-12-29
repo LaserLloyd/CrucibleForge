@@ -41,8 +41,8 @@
 <rect x="423" y="654" width="116" height="30" fill="url(#hash)"/>
 </g>
 <rect x="423" y="655" width="116" height="28" fill="none" stroke="#00e6cf" stroke-width="2"/>
-<text x="70" y="642" font-size="22" font-weight="700" fill="#eaf1f8">Code 12.1 of 17 = 9.1 standard + 3.0 bonus</text>
-<text x="730" y="712" text-anchor="end" font-size="18" fill="#9aabbc">17 with today's packs</text>
+<text x="70" y="642" font-size="22" font-weight="700" fill="#eaf1f8">Code 12.1 of 21 = 9.1 standard + 3.0 bonus</text>
+<text x="730" y="712" text-anchor="end" font-size="18" fill="#9aabbc">21 with today's packs</text>
 <text x="70" y="748" font-size="21" fill="#9aabbc">Solid: the standard score, out of 10.</text>
 <text x="70" y="780" font-size="21" fill="#9aabbc">Hashed: bonus points. They add to the total and count in the rank.</text>
 </svg>

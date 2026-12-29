@@ -16,7 +16,7 @@ stamp moves once, with the bonus fix below (it adds a function to `totals45.py`)
   level 2), One store, many orders (`onestore`, Everyday instructions, level 2), Unreliable witnesses (`hearsay`,
   Everyday instructions, level 3) and a further tools pack, "find out first" (`toolprobe`, Uses tools, level 3). All are
   graded by code, no judge. Each opens at 90% on its part's standard questions and on every earlier pack of that part.
-  Families, limits and scoring: `docs/PACKS.md`.
+  Families, limits and scoring: `docs/PACKS.md`. With these packs the maximums are 21 (Code), 19 (Chat) and 40 (Overall).
 - **Best answers kept out.** `shorttape` and `leastpatch` are served from stored banks, which hold the tasks and the proven
   minimum per job but not the answers that reach it. `$CRUCIBLEFORGE_PACK_WITNESSES` names a folder that has them; only
   `reference()`, `mutants()`, the build tools and some tests need it. The answers can still be computed from what is public

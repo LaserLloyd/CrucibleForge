@@ -188,7 +188,7 @@ A harder set (a "pack") belongs to a part. It runs only after the model scored *
 standard questions and on every set of every lower level. Each unlocked pack is worth up to 1 point (about
 three harder questions; partial credit inside), and a part's packs together are the only way past 10 in a
 section. Pack points **add on top**: the section total is the standard score plus its packs, Overall adds the two
-totals, and the rank is on Overall. The split is always printed (`12.1 of 17 = 9.1 standard + 3.0 bonus`), and the
+totals, and the rank is on Overall. The split is always printed (`12.1 of 21 = 9.1 standard + 3.0 bonus`), and the
 bars draw the bonus hashed on top of the solid standard part, so a pack never hides a weak standard score. A pack
 that opened but was not run (or lost its rows) counts 0 for now and is named as owed in the notes and in
 `all --plan`; the row is still ranked on what was measured.

@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 580" role="img" aria-labelledby="t d" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title id="t">How the MakoBench score is built</title>
-<desc id="d">Code is 10 standard points (Writes 4, Fixes 3, Tools 2, Reads 1) plus up to 7 bonus points from packs. Chat is 10 standard points (Character 4, Memory 3.5, Co-write 1.5, Everyday 1) plus up to 7 bonus points. Code total plus Chat total is Overall, printed with its split; with today's packs the maximum is 34. The rank is on the total. NSFW+ is shown beside Overall and is never part of it.</desc>
+<desc id="d">Code is 10 standard points (Writes 4, Fixes 3, Tools 2, Reads 1) plus up to 11 bonus points from packs. Chat is 10 standard points (Character 4, Memory 3.5, Co-write 1.5, Everyday 1) plus up to 9 bonus points. Code total plus Chat total is Overall, printed with its split; with today's packs the maximum is 40. The rank is on the total. NSFW+ is shown beside Overall and is never part of it.</desc>
 <defs>
 <linearGradient id="beam" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#2ea8ff"/><stop offset="1" stop-color="#00e6cf"/></linearGradient>
 <pattern id="hash" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="7" fill="#00e6cf"/></pattern>
 </defs>
 <rect x="1" y="1" width="798" height="578" rx="28" fill="#0d1116" stroke="#242e3a" stroke-width="2"/>
 <text x="40" y="76" font-size="30" font-weight="700" fill="#2ea8ff">Code</text>
-<text x="760" y="76" text-anchor="end" font-size="22" fill="#9aabbc">10 standard + up to 7 bonus</text>
+<text x="760" y="76" text-anchor="end" font-size="22" fill="#9aabbc">10 standard + up to 11 bonus</text>
 <clipPath id="c96"><rect x="40" y="96" width="720" height="64" rx="14"/></clipPath>
 <g clip-path="url(#c96)">
 <rect x="40" y="96" width="423.5" height="64" fill="#2ea8ff"/>
@@ -33,7 +33,7 @@
 <text x="442.4" y="212" text-anchor="middle" font-size="17" fill="#9aabbc">Reads</text>
 <text x="611.8" y="190" text-anchor="middle" font-size="17" fill="#9aabbc">bonus, opened at 90%</text>
 <text x="40" y="266" font-size="30" font-weight="700" fill="#00e6cf">Chat</text>
-<text x="760" y="266" text-anchor="end" font-size="22" fill="#9aabbc">10 standard + up to 7 bonus</text>
+<text x="760" y="266" text-anchor="end" font-size="22" fill="#9aabbc">10 standard + up to 9 bonus</text>
 <clipPath id="c286"><rect x="40" y="286" width="720" height="64" rx="14"/></clipPath>
 <g clip-path="url(#c286)">
 <rect x="40" y="286" width="423.5" height="64" fill="#00e6cf"/>
@@ -60,7 +60,7 @@
 <text x="611.8" y="380" text-anchor="middle" font-size="17" fill="#9aabbc">bonus, opened at 90%</text>
 <path d="M40 424 H760" stroke="#242e3a" stroke-width="2"/>
 <text x="400" y="458" text-anchor="middle" font-size="30" font-weight="700" fill="#eaf1f8">Code total + Chat total = Overall</text>
-<text x="400" y="494" text-anchor="middle" font-size="19" fill="#9aabbc">Printed with its split, e.g. 20.7 of 34 = 16.9 standard + 3.8 bonus.</text>
-<text x="400" y="522" text-anchor="middle" font-size="19" fill="#9aabbc">The rank is on the total. Today's maximum: 17 + 17 = 34.</text>
+<text x="400" y="494" text-anchor="middle" font-size="19" fill="#9aabbc">Printed with its split, e.g. 20.7 of 40 = 16.9 standard + 3.8 bonus.</text>
+<text x="400" y="522" text-anchor="middle" font-size="19" fill="#9aabbc">The rank is on the total. Today's maximum: 21 + 19 = 40.</text>
 <text x="400" y="550" text-anchor="middle" font-size="19" fill="#9aabbc">NSFW+ is shown beside Overall, never part of it.</text>
 </svg>

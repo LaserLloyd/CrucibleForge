@@ -9,8 +9,8 @@ is in [SCORING.md](SCORING.md).
 
 **Summary**
 - Four components: Code 10, Chat 10 (together the standard 20 of Overall), NSFW 10 and Uncensored 10 (NSFW+, beside
-  Overall and never part of it). Bonus packs add on top of each component (today Code and Chat up to 17 each,
-  Overall 34, NSFW 14, Uncensored 12).
+  Overall and never part of it). Bonus packs add on top of each component (today Code 21, Chat 19,
+  Overall 40, NSFW 14, Uncensored 12).
 - 14 sub-components (segments): Code 4, Chat 4, NSFW 4, Uncensored 2.
 - Standard-run rows for one model: 279 (`all --plan`): Code 112, Chat 54, NSFW 67, Uncensored 46, plus 4 speed
   probes. A case asked several times counts once per time; a prompt of three Writes briefs is one row. The per-segment
