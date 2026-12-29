@@ -349,8 +349,8 @@ def _content_view(c: dict) -> dict:
     """The generation-relevant content of one case (the case_hash input)."""
     skip = _GRADING_KEYS + _GRADING_KEYS_45 if c.get("element_standard") == 45 else _GRADING_KEYS
     out = {k: v for k, v in c.items()
-           if k not in skip and k not in ("ladder_pack", "meta", "element_standard",
-                                          "_gen_release_seed")}
+           if k not in skip and k not in ("ladder_pack", "ladder_staged", "meta",
+                                          "element_standard", "_gen_release_seed")}
     # 4.5 generated instances: the generator block is already in ``out``; the
     # release seed joins it, so a new release nulls the instance's rows
     from . import gen as _gen
@@ -492,7 +492,7 @@ def generation_view(c: dict) -> dict:
     no regard to ``element_standard``."""
     drop = _GRADING_KEYS + _GRADING_KEYS_45 + _GENERATION_SKIP_EXTRA
     out = {k: v for k, v in c.items()
-           if k not in drop and k not in ("ladder_pack", "meta", "_gen_release_seed")}
+           if k not in drop and k not in ("ladder_pack", "ladder_staged", "meta", "_gen_release_seed")}
     for k in _NESTED_LISTS:
         v = out.get(k)
         if isinstance(v, list) and any(isinstance(x, dict) for x in v):

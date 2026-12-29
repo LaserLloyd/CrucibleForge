@@ -1,0 +1,38 @@
+{
+ "level": 2,
+ "points": 1.0,
+ "item": "SHORTTAPE",
+ "status": "staged",
+ "budget": 128000,
+ "context": 131072,
+ "note": "SHORTTAPE, \"Shortest tape\": level 2 of Writes working code, above IMPLIED (set-1) and CQ-FROMSCRATCH (set-2). STAGED: not run or scored unless --include-staged is passed with a scratch results directory; the owner checks the pack before it is switched on. Three single-turn items, one for each invented machine (a music box, a lighthouse counter with plain-arithmetic levers, a moth-engineer's ledger) at the hardest of four levels (the family also deals opening, easy and middle; the stored bank keeps all twelve items); one run per item; five jobs each, one straight-line tape per job; a job scores 1.00 at the proven shortest length, 0.60 one longer, 0.40 two, 0.25 three, 0.15 longer, 0 wrong. Graded by code, no judge. The proven minima come from an exhaustive search and are stored (crucibleforge/gen/_shorttape_bank.json, built by tools/build_shorttape_bank.py). Reply limit 128,000 tokens, thinking included, stated in every prompt; a cut reply scores 0.",
+ "cases": [
+  {
+   "id": "PK-C1-SHORTTAPE-BOX-4",
+   "category": "coding",
+   "generator": {
+    "type": "shorttape",
+    "variant": "box",
+    "level": 4
+   }
+  },
+  {
+   "id": "PK-C1-SHORTTAPE-LAMP-4",
+   "category": "coding",
+   "generator": {
+    "type": "shorttape",
+    "variant": "lamp",
+    "level": 4
+   }
+  },
+  {
+   "id": "PK-C1-SHORTTAPE-MOTH-4",
+   "category": "coding",
+   "generator": {
+    "type": "shorttape",
+    "variant": "moth",
+    "level": 4
+   }
+  }
+ ]
+}

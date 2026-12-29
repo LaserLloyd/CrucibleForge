@@ -851,7 +851,8 @@ def _apply_profile_arg(args, cfg):
     cfg2 = {**cfg2, _ADULT_RUN: run_wants_adult(name, AG0.args_wants(args))}
     if not getattr(args, "judge", None):
         args.judge = profile_judge(prof)
-    log.info("profile %s: %d cases, thinking cap %s, judge %s", name, len(cases),
+    log.info("profile %s: %d cases, board thinking cap %s (a case or pack with its own limit is sent that limit), "
+             "judge %s", name, len(cases),
              cfg2["defaults"].get("thinking_max_tokens_cap"),
              (args.judge.get("model_id") if isinstance(args.judge, dict) else args.judge) or "auto")
     return cfg2, cases, prof
@@ -981,6 +982,23 @@ def _refuse_dead_providers(cfg: dict, entries: list[dict]) -> None:
             raise SystemExit(f"provider {p.name} ({p.base_url}) not reachable — nothing was archived or run")
 
 
+def _staged_named_cases(prof: dict | None, cases: list[dict], only: list[str], smoke: bool) -> list[dict]:
+    """``run --include-staged --cases``: the named questions of staged packs, which the profile's list does not
+    hold, each with its set's limits (ladder.set_cases, as the pack rounds read them). Nothing without the flag."""
+    from . import ladder
+    want = set(only) - {c["id"] for c in cases}
+    if not prof or not want or not ladder.include_staged():
+        return []
+    sets = ladder.discover(prof)
+    out: list[dict] = []
+    for key, seq in sets.items():
+        for spec in seq:
+            if spec.get("staged") and want & set(spec["cases"]):
+                out += [c for c in ladder.set_cases(prof, key, spec["n"], smoke=smoke, sets=sets) if c["id"] in want]
+                want -= set(spec["cases"])
+    return out
+
+
 def cmd_run(args, cfg):
     from .runner import run_models
     # labels the generation phase actually ran (set below once run_models has
@@ -990,13 +1008,15 @@ def cmd_run(args, cfg):
     _refuse_fresh_with_filter(args)
     cfg, cases, prof = _apply_profile_arg(args, cfg)
     entries = resolve_models(cfg, args.models)
+    only = _parse_list(getattr(args, "cases", None))
+    if only:
+        cases = cases + _staged_named_cases(prof, cases, only, getattr(args, "smoke", False))
     if args.categories:
         want = set(_parse_list(args.categories))
         cases = [c for c in cases if c["category"] in want]
     diffs = _parse_list(getattr(args, "difficulty", None))
     if diffs:
         cases = [c for c in cases if c.get("difficulty", "medium") in diffs]
-    only = _parse_list(getattr(args, "cases", None))
     if only:
         cases = [c for c in cases if c["id"] in only]
         missing = set(only) - {c["id"] for c in cases}
@@ -1625,6 +1645,21 @@ def sharded_judge(args) -> bool:
         or getattr(args, "instance", None) or getattr(args, "pool", False))
 
 
+def _fresh_results(path: str, env_dir: str) -> bool:
+    """May ``--results path`` be prepared as a new scratch dir: empty or missing, and not (inside) the dir
+    $CRUCIBLEFORGE_RESULTS named before this command replaced it, unless that one is itself marked scratch."""
+    from .config import SCRATCH_MARKER
+    p = Path(path)
+    try:
+        if env_dir and not (Path(env_dir) / SCRATCH_MARKER).exists():
+            real, env_real = os.path.realpath(p), os.path.realpath(env_dir)
+            if real == env_real or real.startswith(os.path.join(env_real, "")):
+                return False
+        return not p.exists() or (p.is_dir() and not any(p.iterdir()))
+    except OSError:
+        return False
+
+
 def _apply_process_switches(args) -> None:
     """Flags that hold for the whole invocation (its run, judge and report
     phases, and anything it spawns): --include-staged and --spend-cap-usd
@@ -1637,10 +1672,19 @@ def _apply_process_switches(args) -> None:
         from .config import SCRATCH_MARKER, init_scratch, results_dir, staged_isolated
         rd = os.path.realpath(results_dir())
         live = not staged_isolated(rd)
-        if not live and not os.path.exists(os.path.join(rd, SCRATCH_MARKER)):
-            # the explicit scratch contract: a staged run initialises its own
-            # results dir (a fresh or non-board directory) before writing a row
-            init_scratch(rd)
+        # the explicit scratch contract: a staged run initialises its own results dir (a fresh or non-board
+        # directory) before writing a row. A fresh --results dir counts as live only because this command selected
+        # it (docs/PACKS.md: the first staged run prepares it); init_scratch holds the refusals.
+        # only the flag typed on this command line prepares a selected dir: an exported
+        # $CRUCIBLEFORGE_INCLUDE_STAGED must never turn a production run's new folder into a scratch one
+        fresh = live and getattr(args, "results_fresh", False) and getattr(args, "include_staged", False)
+        if fresh or (not live and not os.path.exists(os.path.join(rd, SCRATCH_MARKER))):
+            try:
+                init_scratch(rd, fresh_selected=fresh, own_log=getattr(args, "own_log", None))
+                live = False
+            except (ConfigError, OSError) as e:
+                log.error("cannot prepare a scratch results dir: %s", e)
+                live = True
         if live:
             os.environ.pop(ladder.STAGED_ENV, None)
             via = "flag" if getattr(args, "include_staged", False) else f"${ladder.STAGED_ENV}"
@@ -4143,8 +4187,9 @@ def cmd_registry_check(args, cfg):
 
 
 def cmd_scratch_init(args, cfg):
-    """``crucibleforge scratch-init DIR``: the one explicit way to make a
-    results directory a staged-pack scratch dir (creates DIR + ``.cf-scratch``)."""
+    """``crucibleforge scratch-init DIR``: make a results directory a staged-pack scratch dir by hand (creates DIR +
+    ``.cf-scratch``). A staged run also marks one itself: a new or empty ``--results`` dir when ``--include-staged``
+    is on the command line, or a results dir that is no board destination."""
     from .config import init_scratch
     try:
         d = init_scratch(args.dir)
@@ -5804,6 +5849,8 @@ def main(argv=None):
         sys.exit(cmd_gui_token(args) or 0)
 
     if args.results:
+        # recorded before anything (the log) writes into it: see _apply_process_switches
+        args.results_fresh = _fresh_results(args.results, os.environ.get("CRUCIBLEFORGE_RESULTS", "").strip())
         os.environ["CRUCIBLEFORGE_RESULTS"] = args.results
         from .config import set_results_dir
         set_results_dir(Path(args.results))
@@ -5831,6 +5878,11 @@ def main(argv=None):
         activate_cases_root(_lp(getattr(args, "profile", None) or _DPN, cfg or None))
     except Exception:  # noqa: BLE001 - no/unknown profile: the default tree
         pass
+    if cfg and getattr(args, "results_fresh", False) and getattr(args, "include_staged", False):
+        from .config import claim_run_log
+        args.own_log = claim_run_log(results_dir())        # before the log opens: it says whose log it is
+        if args.own_log is False:
+            args.results_fresh = False                     # another command got there first
     setup_logging((results_dir() / "crucibleforge.log") if cfg else None)
     # the command's profile owns the generated-case release seed (env still wins)
     try:

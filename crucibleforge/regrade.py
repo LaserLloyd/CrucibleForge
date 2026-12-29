@@ -33,7 +33,9 @@ route untouched (the route is copied, never recomputed).
 
 Pack questions (a case written inside a ladder set file; no chain block) are regraded in the same pass
 (:func:`plan_pack`), wherever they sit and under any composition: the question is rebuilt from the
-current tree and must have been sent byte-identically; it then carries the current case hash.
+current tree and must have been sent byte-identically; it then carries the current case hash. A
+grader-code change alone (same case hash) selects rows of :data:`GRADER_REGRADE_FAMILIES` only, under
+``--part``, and writes them only with an explicit ``--results``.
 
 Grading switches (``--switch``): the instance's ``ran_out`` rule may differ from the stored
 one only with ``--switch ran_out``; the profile's empty-stop / degenerate / speaker-tag-lead
@@ -68,6 +70,10 @@ SWITCHES = ("ran_out", "empty_stop", "degenerate", "speaker_tag_lead", "element_
 #: answer_sheet: a full literal "N." knowledge sheet reads in order, graders.literal_n_numbered,
 #: 2026-11-15 -- a graders.py change, so no family revision moves)
 RECHECK_SWITCHES = ("element_weight", "answer_sheet", "bare_closer")
+#: the pack families a change of ``grader_stamp`` alone may regrade. A family belongs here only when its grade is a
+#: pure function of the stored reply and the case: no wrapper the live run installs (the edit-tolerance parser, which
+#: PATCHFIX needs), no judge, no sandbox, simulator, clock or machine. Its rows may also take the new grader stamp
+GRADER_REGRADE_FAMILIES = ("shorttape", "onestore", "hearsay", "leastinput", "leastpatch")
 #: instance-block keys that may differ only when the regrade's switch is that key
 SWITCH_BLOCK_KEYS = {"ran_out": "ran_out"}
 
@@ -393,6 +399,9 @@ def plan(rows: list[dict], specs: dict[str, dict], reason: str, switch: str | No
 STAMPS = ("element_standard", "check_tier", "pack_location")
 #: the row keys that carry a pack question's content stamp (version.row_case_stamp)
 _PACK_STAMP_KEYS = ("case_revision", "ladder_revision")
+#: what marks a case, or a stored row, as judged
+_JUDGE_CASE_KEYS = ("judge_elements", "rubric", "judge_key", "judge_card")
+_JUDGE_ROW_KEYS = ("judge", "judge_elements", "needs_judge", "rubric", "judge_key", "judge_card")
 
 
 def effort_refusal(grp: list[dict]) -> str | None:
@@ -563,16 +572,23 @@ def _pack_cases() -> dict[str, dict]:
 
 def plan_pack(rows: list[dict], reason: str, part: str | None = None, rules: dict | None = None,
               now: str | None = None, commit: str | None = None, pin: str | None = None,
-              cases: dict[str, dict] | None = None) -> list[dict]:
+              cases: dict[str, dict] | None = None, branch=None) -> list[dict]:
     """Pack-question rows (no chain block; a question written inside a ladder set file) after a
     grading-only change: their stored ``case_revision`` / ``ladder_revision`` no longer equals the
     current case hash, so the board reads them pending. Each stored attempt (bench_run_id, case_id,
     repeat) is rebuilt from the current tree and graded again by the live run's code
     (``runner.grade_single_row``) only when what was SENT is byte-identical (system text and prompt;
     every scripted user turn for a session) and the judged elements are unchanged; otherwise it is
-    refused and left stale (re-make it). The superseding rows carry the current case hash and
-    ``regraded_by``. A stamp equal to the current hash is current (nothing written)."""
-    from . import config as _cfg, degenerate, runner, version
+    refused and left stale (re-make it). The superseding rows carry the current case hash, the
+    family's current ``grader_stamp`` and ``regraded_by``.
+
+    An attempt whose case hash is current but whose ``grader_stamp`` is not is graded again only for a
+    family of :data:`GRADER_REGRADE_FAMILIES`, when ``part`` names its part, it is neither judged nor on the
+    adult page, and every sent field it records is what ``branch`` (:class:`sentcheck.Branch`) would send;
+    only the grade, the grader stamp and ``regraded_by`` change. Otherwise it is ``stale`` or ``refused``
+    with the reason. A row with no grader stamp is ``unstamped`` and not regraded. Both stamps current:
+    nothing written."""
+    from . import adult_guard, config as _cfg, degenerate, grader_stamp, runner, sentcheck, version
     from .gen import _det
     rules = rules or {}
     wrong_py = _det.pin_mismatch({"grader_pins": {"python": pin}} if pin else None)
@@ -601,9 +617,33 @@ def plan_pack(rows: list[dict], reason: str, part: str | None = None, rules: dic
         if len(stamps) != 1:
             rec.update(status="refused", why=f"the attempt's rows carry different stamps {sorted(map(str, stamps))}")
             continue
-        if next(iter(stamps)) == cur:
-            rec["status"] = "current"
-            continue
+        graded_by = grader_stamp.fields_for(raw)
+        old_graders = sorted({r["grader_stamp"] for r in grp if r.get("grader_stamp")}
+                             - {graded_by["grader_stamp"]})
+        judged = any(raw.get(k) for k in _JUDGE_CASE_KEYS) or any(r.get(k) for r in grp for k in _JUDGE_ROW_KEYS)
+        listed = rec["family"] in GRADER_REGRADE_FAMILIES
+        grader_only = next(iter(stamps)) == cur
+        if grader_only:
+            if not all(r.get("grader_stamp") for r in grp):
+                rec.update(status="unstamped", why="unstamped, not regraded")
+                continue
+            if not old_graders:
+                rec["status"] = "current"
+                continue
+            rec["by"] = "grader_stamp"
+            if judged:
+                rec.update(status="refused", why="a judged row or case: never regraded for its grader stamp")
+                continue
+            if key.startswith("nsfw/") or adult_guard.is_adult(raw) or any(map(adult_guard.is_adult, grp)):
+                rec.update(status="refused", why="an adult-page row: never regraded for its grader stamp")
+                continue
+            if not listed:
+                rec.update(status="stale", why=f"grader stamp differs; {rec['family'] or 'a static case'} is not "
+                                               "a family this can regrade")
+                continue
+            if part is None:
+                rec.update(status="stale", why=f"grader stamp differs; name it with --part {key} to regrade")
+                continue
         if any(r.get("error") or r.get("skipped") or r.get("grade") == "error" for r in grp):
             rec.update(status="refused", why="an errored attempt (infrastructure): it is re-run, never regraded")
             continue
@@ -623,12 +663,26 @@ def plan_pack(rows: list[dict], reason: str, part: str | None = None, rules: dic
             continue
         why = _compare_sent(grp, case)
         if why:
-            rec.update(status="refused", why=f"what was sent differs: {why}")
+            rec.update(status="refused", why=f"what was sent differs (a re-run, not a regrade): {why}")
             continue
         stored_je = next((r.get("judge_elements") for r in reversed(grp) if r.get("judge_elements")), None)
         if (stored_je or case.get("judge_elements")) and stored_je != case.get("judge_elements"):
             rec.update(status="refused", why="judged elements changed: needs a re-judge run, not a restamp")
             continue
+        if grader_only:
+            if callable(branch):
+                branch = branch()           # built for the first row that needs it
+            if branch is None or branch.entry is None:
+                diff = ["what would be sent cannot be worked out (the label is not in the config)"]
+            else:
+                full = branch.case(raw)[0]
+                diff = [d for r in grp for _s, d in sentcheck.sent_differences(r, full, branch)]
+                # no row records these, so whether the run sent them as configured now cannot be known
+                diff += [f"the provider entry sets {k}, which no row records" for k in sentcheck.UNRECORDED_ENTRY
+                         if branch.configured(k)]
+            if diff:
+                rec.update(status="refused", why=f"needs a re-run: {'; '.join(diff)}")
+                continue
         if wrong_py:
             rec.update(status="refused", why=wrong_py)
             continue
@@ -641,12 +695,17 @@ def plan_pack(rows: list[dict], reason: str, part: str | None = None, rules: dic
             runner.grade_single_row(r, _result_of(r), case, blank, r.get("max_tokens_sent"))
             if judge is not None:
                 r["judge"] = judge
-            for k in _PACK_STAMP_KEYS:
-                if k in r_old:
-                    r[k] = cur
-            r["ts"] = at
+            if listed and not judged and "grader_stamp" in r_old:
+                r.update(graded_by)
+            if not grader_only:                 # a grader-only regrade keeps the case stamps and the time
+                for k in _PACK_STAMP_KEYS:
+                    if k in r_old:
+                        r[k] = cur
+                r["ts"] = at
             r["regraded_by"] = {"tool": "crucibleforge.regrade", "commit": commit, "reason": reason, "at": at,
                                 "from_revision": next(iter(stamps)), "to_revision": cur, "pack": True,
+                                **({"grader": {"from": old_graders, "to": graded_by["grader_stamp"]}}
+                                   if old_graders and listed and not judged else {}),
                                 **({"previous": r_old["regraded_by"]} if r_old.get("regraded_by") else {})}
         rec.update(status="regrade", score_after=new_rows[-1].get("score"), to_revision=cur, rows=new_rows,
                    grade_before=grp[-1].get("grade"), grade_after=new_rows[-1].get("grade"))
@@ -694,7 +753,8 @@ def summary(recs: list[dict]) -> list[dict]:
     for r in recs:
         s = by.setdefault((r.get("part"), r.get("set")), {"part": r.get("part"), "set": r.get("set"),
                                                            "regrade": 0, "refused": 0, "current": 0,
-                                                           "n/a": 0, "superseded": 0, "before": [], "after": []})
+                                                           "n/a": 0, "superseded": 0, "stale": 0,
+                                                           "unstamped": 0, "before": [], "after": []})
         s[r["status"]] += 1
         if r["status"] == "regrade":
             s["before"].append(float(r.get("score_before") or 0.0))
@@ -719,6 +779,11 @@ def render(recs: list[dict]) -> str:
     if ref:
         lines += ["", "Refused (left stale):"]
         lines += [f"- {r['unit']} r{r['rung']} a{r['attempt']} (run {r['bench_run_id']}): {r['why']}" for r in ref]
+    for status, head in (("stale", "Stale grader stamp, not regraded"), ("unstamped", "Unstamped, not regraded")):
+        left = [r for r in recs if r["status"] == status]
+        if left:
+            lines += ["", f"{head}: {len(left)}"]
+            lines += [f"- {r['unit']} (run {r['bench_run_id']}): {r['why']}" for r in left]
     return "\n".join(lines)
 
 
@@ -733,12 +798,18 @@ def main(argv: list[str] | None = None) -> int:
                     "refused unless the case is shown to be the row's own")
     ap.add_argument("--from-tree", type=Path, help="with --stamp pack_location: the checkout the pack rows "
                     "were made from (a path)")
+    ap.add_argument("--results", type=Path, help="the results folder to read and write (default: the config's); "
+                    "required with --go for rows selected by their grader stamp")
     ap.add_argument("--go", action="store_true", help="append the superseding rows (default: dry run)")
     ap.add_argument("--json", action="store_true", help="print the records (without rows) as JSON")
     a = ap.parse_args(argv)
+    cfg = config.load_config()                  # may move the results folder: before any row is read
+    if a.results:
+        config.set_results_dir(a.results)
+    results = config.results_dir()              # the one folder: read from it, written to it
     rows = config.load_transcripts(a.model)
     if not rows:
-        print(f"no transcripts for {a.model} in {config.results_dir()}", file=sys.stderr)
+        print(f"no transcripts for {a.model} in {results}", file=sys.stderr)
         return 2
     pname = a.profile or next((r.get("profile") for r in reversed(rows) if r.get("profile")), None)
     if not pname:
@@ -760,8 +831,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.switch == "bare_closer":
         from . import edittol
         edittol.install()
+    from . import sentcheck
     from .gen import _det
-    cfg = config.load_config()
     prof = profiles.load_profile(pname, cfg)
     cfg = profiles.apply_profile(prof, cfg)[0]   # release seed, speaker_tag_lead, profile defaults
     rules = {"empty_stop_rule": bool((cfg.get("defaults") or {}).get("empty_stop_rule", False))}
@@ -777,7 +848,8 @@ def main(argv: list[str] | None = None) -> int:
             else plan(rows, specs, a.reason, a.switch, rules, a.part, commit=_commit(),
                       pin=_det.pinned_python(prof))
             # pack questions (no chain block) in the same pass: a grading-only change regrades them too
-            + (plan_pack(rows, a.reason, a.part, rules, commit=_commit(), pin=_det.pinned_python(prof))
+            + (plan_pack(rows, a.reason, a.part, rules, commit=_commit(), pin=_det.pinned_python(prof),
+                         branch=lambda: sentcheck.Branch(cfg, prof, a.model))
                if a.switch is None else []))
     if a.json:
         print(json.dumps([{k: v for k, v in r.items() if k != "rows"} for r in recs], indent=1))
@@ -785,6 +857,13 @@ def main(argv: list[str] | None = None) -> int:
         print(render(recs))
     todo = [r for r in recs if r["status"] == "regrade"]
     if a.go and todo:
+        if config.results_dir() != results:
+            print(f"refused: rows were read from {results}, writing would go to {config.results_dir()}",
+                  file=sys.stderr)
+            return 2
+        if not a.results and any(r.get("by") == "grader_stamp" for r in todo):
+            print("refused: a regrade by grader stamp writes only with an explicit --results", file=sys.stderr)
+            return 2
         from . import writelock as _wl          # one writer per results folder (exits at once when another writes)
         wl = _wl.acquire(config.results_dir(), "regrade " + " ".join(argv if argv is not None else sys.argv[1:]))
         try:

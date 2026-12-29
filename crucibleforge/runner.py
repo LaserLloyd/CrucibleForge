@@ -424,6 +424,17 @@ def _metrics_sum(results: list[ChatResult]) -> dict:
             "n_turns": len(results)}
 
 
+def _stamp_reply_overrun(row: dict, ctx, results: list[ChatResult], budgets: list[int]) -> None:
+    """``reply_over_budget`` on a multi-call row: server-counted reasoning tokens beyond the limit, summed reply by
+    reply against what each call was sent (disclosure.over_budget)."""
+    cap = int(getattr(ctx, "max_output", 0) or 0)
+    over = [max(0, int(r.reasoning_tokens) - (getattr(r, "sent_limit", None) or (min(int(b), cap) if cap else int(b))))
+            for r, b in zip(results, budgets)
+            if r.reasoning_tokens is not None and getattr(r, "reasoning_tokens_source", None) == "server"]
+    if len(results) > 1 and over:
+        row["reply_over_budget"] = sum(over)
+
+
 #: GPUs on the rig; a row's rig share = its cards / RIG_CARDS / slots
 RIG_CARDS = 4
 
@@ -701,6 +712,15 @@ class _Ctx:
         self.unparsed_markers = 0
         self.marker_example: str | None = None
 
+    def rig_reasoning_format(self) -> str | None:
+        """The ``reasoning_format`` the engine adds by itself when the rig says the model thinks (None: it adds
+        none: not a rig, switched off, or the registry names one)."""
+        fmt = (self.cfg.get("defaults") or {}).get("rig_reasoning_format", RIG_REASONING_FORMAT)
+        if (not fmt or getattr(self.provider, "type", None) != "studioforge"
+                or "reasoning_format" in self.extra_body):
+            return None
+        return fmt
+
     def adopt_rig_reasoning(self) -> str | None:
         """Ask the rig to separate reasoning for every thinking model.
 
@@ -714,9 +734,8 @@ class _Ctx:
         An explicit registry value (even ``none``) wins;
         ``defaults.rig_reasoning_format: null`` switches this off. Returns
         the format adopted, or None."""
-        fmt = (self.cfg.get("defaults") or {}).get("rig_reasoning_format", RIG_REASONING_FORMAT)
-        if (not fmt or getattr(self.provider, "type", None) != "studioforge"
-                or "reasoning_format" in self.extra_body):
+        fmt = self.rig_reasoning_format()
+        if not fmt:
             return None
         try:
             caps = self.provider.model_capabilities(self.model_id)
@@ -799,7 +818,8 @@ class _Ctx:
                                 "a thinking dialect is leaking", self.model_id, m.group(0))
         if self.thinking is None and (result.reasoning_tokens or result.reasoning_text):
             log.info("%s emits reasoning tokens — treating it as a thinking model "
-                     "(max_tokens ×%g, cap %d)", self.model_id, self.think_factor, self.think_cap)
+                     "(board cases: max_tokens ×%g, cap %d; a case or pack with its own limit is sent that limit)",
+                     self.model_id, self.think_factor, self.think_cap)
             self.thinking = True
             self.thinking_source = self._probe_pending or "a reply carried reasoning"
 
@@ -842,7 +862,21 @@ class _Ctx:
                 "registry": self.entry.get("thinking", "auto"),
                 "one_budget": self.one_budget}
 
+    def _log_limit(self, sent) -> None:
+        """Say the reply limit really sent, once per value (the first few: window-clamped limits vary by call)."""
+        seen = self.__dict__.setdefault("_limits_logged", set())
+        if sent and sent > 256 and sent not in seen and len(seen) < 8:
+            seen.add(sent)
+            log.info("%s: sending max_tokens=%d", self.model_id, sent)
+
     def _chat(self, messages, **kw) -> ChatResult:
+        """:meth:`_send`, with the reply limit that went out recorded on the reply (``sent_limit``)."""
+        r = self._send(messages, kw)
+        if kw.get("max_tokens"):
+            r.sent_limit = int(kw["max_tokens"])
+        return r
+
+    def _send(self, messages, kw: dict) -> ChatResult:
         """One completion; on eviction/wrong-model, reload once and retry."""
         if self.stall_s:
             kw.setdefault("stall_s", self.stall_s)
@@ -860,6 +894,7 @@ class _Ctx:
             kw["max_tokens"] = self.max_output
         if self.cc_effort:
             kw["cc_effort"] = self.cc_effort
+        self._log_limit(kw.get("max_tokens"))
         held = _subject_copies.current()
         sid = held.serve_id if held is not None else self.model_id
         try:
@@ -2597,12 +2632,14 @@ def _run_one_model_body(cfg, entry, cases, csvw: _Csv, smoke,
                 in sorted(only_jobs, key=lambda j: (str(j[0]), j[1], j[2])) if cid in by_id]
         missing = sorted((j for j in only_jobs if j[1] not in by_id),
                          key=lambda j: (str(j[0]), j[1], j[2]))
-        what = f"escalation to {rung} tokens" if rung else (record_key or "recover")
+        # jobs without a stored run id are draws that have no row yet (first runs, ladder and resume jobs), not re-runs
+        rerun = bool(rung) or any(j[0] is not None for j in only_jobs)
+        what = f"escalation to {rung} tokens" if rung else (record_key or ("recover" if rerun else "run"))
         for j in missing:
             log.warning("%s: %s r%s (run %s) is not in the selected case set — skipped",
                         what, j[1], j[2], j[0])
-        log.info("%s: %d job(s) to re-run for %s (%d not selectable)",
-                 what, len(jobs), label, len(missing))
+        log.info("%s: %d job(s) to %s for %s (%d not selectable)",
+                 what, len(jobs), "re-run" if rerun else "run", label, len(missing))
         if chain_cases:
             log.warning("%s: %d chain(s) are not run in a %s round", label, len(chain_cases), what)
             chain_cases = []
@@ -3866,6 +3903,7 @@ def _run_env_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, top_
     calls_made, turns, truncated_turns, last = 0, 0, 0, None
     every: list[ChatResult] = []
     turn_budgets: list[int] = []
+    sent_budgets: list[int] = []
     end_reason = "answered without a tool call"
     while True:
         check_abort()
@@ -3906,6 +3944,7 @@ def _run_env_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, top_
             if codeenv.estimate_tokens(messages, with_reasoning=True) > room:
                 end_reason = "context cap (model window)"
                 break
+        sent_budgets.append(int(exact or ctx.budget(max_tokens)))     # before the call: a reply can flip thinking on
         try:
             result = ctx.call(codeenv.wire(messages), max_tokens=max_tokens, exact_budget=exact,
                               recover=ctx.recover_for(case),
@@ -3979,6 +4018,7 @@ def _run_env_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, top_
            "metrics": _metrics_sum(every)}
     if mode:
         row["compaction"] = mode     # which history rule measured it (bench45 only)
+    _stamp_reply_overrun(row, ctx, every, sent_budgets)
     if _fixrows45.is_fix_case(case):
         fc = _fixrows45.agent_verdict(env, any_cut=any_cut)      # W3b: the stamped host-compared verdict
         if fc is not None:
@@ -4055,7 +4095,8 @@ def _run_console_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, 
     in_reasoning = 0
     empty_retries = 0
     # the 4.5.1 console revision applies to the tool families (toolworld, toolgap); COMPACTOR rows stay as they were
-    rev2 = fam_name in _attempts45.CONSOLE_FAMILIES
+    # a generator family opts in to the same revision with CONSOLE_REV2 = True (none did before TOOLPROBE)
+    rev2 = fam_name in _attempts45.CONSOLE_FAMILIES or bool(getattr(fam, "CONSOLE_REV2", False))
     regen = {"regen": ctx.regen_for(case)} if rev2 and hasattr(ctx, "regen_for") else {}
     offered = _calltol.offered_tools(case.get("system"), fam_name) if rev2 else frozenset()
     n_glued = 0
@@ -4093,7 +4134,8 @@ def _run_console_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, 
         replies.append(reply)
         # 4.5.1 (PLAN-451-LIMITS step 4b): a call glued mid-line to an offered tool with a valid JSON object is read
         # as its own line (calltol); the conversation keeps the model's own reply
-        fed, glued = _calltol.split(reply, offered) if rev2 else (reply, 0)
+        # (a generator family may bring its own reader for its printed rules: ``split_calls``)
+        fed, glued = getattr(fam, "split_calls", _calltol.split)(reply, offered) if rev2 else (reply, 0)
         n_glued += glued
         nxt = sess.step_reply(fed)
         messages.append({"role": "assistant", "content": reply})
@@ -4156,6 +4198,7 @@ def _run_console_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, 
            "tool_conversation": [m for m in messages],
            "n_turns": sess.turn,
            "metrics": _metrics_sum(every)}
+    _stamp_reply_overrun(row, ctx, every, turn_budgets)
     if last is not None:
         _annotate_recovery(row, last)
     return row
@@ -4181,6 +4224,7 @@ def _run_tool_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, top
     steps: list[dict | None] = [None] * len(script)
     last_result = None
     every: list[ChatResult] = []
+    sent_budgets: list[int] = []
     capped = False
     i = 0
     while i < len(script):
@@ -4196,6 +4240,7 @@ def _run_tool_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, top
         if not _tool_turn_fits(ctx, messages, tools, exact, max_tokens):
             capped = True
             break
+        sent_budgets.append(int(exact or ctx.budget(max_tokens)))     # before the call
         try:
             result = ctx.call(list(messages), max_tokens=max_tokens, exact_budget=exact,
                               recover=ctx.recover_for(case),
@@ -4350,6 +4395,10 @@ def _run_tool_loop(case, base_row, ctx: _Ctx, max_tokens, temperature, seed, top
             "replayed_reasoning": replayed_digest(messages),
             "n_turns": len(every),
             "metrics": _metrics_sum(every)}
+    _stamp_reply_overrun(row, ctx, every, sent_budgets)
+    n_cut = sum(1 for r in every if r.finish_reason == "length")
+    if n_cut:
+        row["replies_cut"] = n_cut      # shown in the report only: finish_reason / truncated stay the verdict
     if feedback_all:
         row["tool_call_feedback"] = "all"
     if capped:

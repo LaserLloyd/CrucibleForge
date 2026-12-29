@@ -138,6 +138,7 @@ def set_results_dir(path: Path) -> None:
 #: the results dirs the loaded configs point at (load_config records each)
 _CONFIG_RESULTS: list[Path] = []
 SCRATCH_MARKER = ".cf-scratch"
+RUN_LOG = "crucibleforge.log"                 # the log a command writes into its results dir
 LIVE_ENV = "CRUCIBLEFORGE_LIVE_RESULTS"       # extra live destinations (os.pathsep list)
 
 
@@ -178,19 +179,54 @@ def looks_like_live_board(path: str | os.PathLike) -> bool:
         return False
 
 
-def init_scratch(path: str | os.PathLike) -> Path:
+def inside_live_results(path: str | os.PathLike) -> bool:
+    """Is ``path`` strictly inside an independently known live results dir?"""
+    p = os.path.realpath(path)
+    return any(p.startswith(os.path.join(d, "")) for d in live_result_dirs(include_selected=False))
+
+
+def claim_run_log(path: str | os.PathLike) -> tuple[int, int] | bool | None:
+    """Create this process's run log in ``path`` exclusively: its (device, inode), the proof the log is ours;
+    False when a log is already there (another command's); None when it cannot be created at all."""
+    log_path = Path(path) / RUN_LOG
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "x", encoding="utf-8") as f:
+            st = os.fstat(f.fileno())
+    except FileExistsError:
+        return False
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _is_own_log(p: Path, own_log) -> bool:
+    if p.name != RUN_LOG or not own_log:
+        return False
+    st = p.stat()
+    return (st.st_dev, st.st_ino) == own_log
+
+
+def init_scratch(path: str | os.PathLike, fresh_selected: bool = False, own_log=None) -> Path:
     """The explicit scratch-initialisation contract: create ``path`` (if need
     be) and mark it ``.cf-scratch`` so staged / unapproved rows may be written
     there. Refuses a directory that already carries the live board's signature
-    or is a known live destination: a live board is never converted."""
+    or is a known live destination: a live board is never converted.
+    ``fresh_selected``: this command's own ``--results`` directory, seen empty or missing when it started (it counts
+    as live only because it was selected; the independently known destinations are still refused). It is looked at
+    again here: it must be empty, or hold only the log this process created (``own_log`` from :func:`claim_run_log`,
+    compared by device and inode)."""
     d = Path(path)
     marked = (d / SCRATCH_MARKER).exists()
-    if os.path.realpath(d) in live_result_dirs(include_selected=False) or (
-            not marked and (os.path.realpath(d) in live_result_dirs() or looks_like_live_board(d))):
+    if os.path.realpath(d) in live_result_dirs(include_selected=False) or inside_live_results(d) or (
+            not marked and not fresh_selected
+            and (os.path.realpath(d) in live_result_dirs() or looks_like_live_board(d))):
         raise ConfigError(f"{d} is (or looks like) the live board's results dir (the repo's, a "
                           f"config's, ${LIVE_ENV} or $CRUCIBLEFORGE_RESULTS); refusing to mark "
                           "it scratch — pick another directory (pass it as --results)")
     d.mkdir(parents=True, exist_ok=True)
+    if fresh_selected and not marked and any(not _is_own_log(p, own_log) for p in d.iterdir()):
+        raise ConfigError(f"{d} is no longer empty; refusing to mark it scratch")
     (d / SCRATCH_MARKER).write_text("staged / scratch results; never the board\n", encoding="utf-8")
     return d
 
@@ -204,7 +240,7 @@ def staged_isolated(rd: str | os.PathLike | None = None) -> bool:
     # independently known live destinations (the repo's results/, a config's, the
     # $CRUCIBLEFORGE_LIVE_RESULTS list) win over any marker; the marker only
     # opts out of the directory the process itself SELECTED (round 4, NEW 4)
-    if os.path.realpath(d) in live_result_dirs(include_selected=False):
+    if os.path.realpath(d) in live_result_dirs(include_selected=False) or inside_live_results(d):
         return False
     if (d / SCRATCH_MARKER).exists():
         return True

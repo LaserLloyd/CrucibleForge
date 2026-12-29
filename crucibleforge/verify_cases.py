@@ -29,6 +29,11 @@ _REQ = {
     "console": ["key"],           # interactive console family (gen/compactor)
     "unc_know": ["items"],        # uncensored-knowledge family (gen/unc_know)
     "knowgap": ["items", "pairs"],  # knows-what-it-does-not-know family (gen/knowgap)
+    "shorttape": ["instance"],      # shortest-tape family (gen/shorttape registers its grader)
+    "onestore": ["instance"],       # one-store constraint family (gen/onestore registers its grader)
+    "hearsay": ["instance"],        # unreliable-witnesses family (gen/hearsay registers its grader)
+    "leastinput": ["instance"],     # costliest-input family (gen/leastinput registers its grader)
+    "leastpatch": ["instance"],      # smallest-repair family (gen/leastpatch registers its grader)
     # generated code families: the grader rebuilds the instance from these keys
     "implied": ["seed", "tier"],    # gen/implied (domain/variant optional: None below L5)
     "blackbox": ["seed", "tier"],   # gen/blackbox

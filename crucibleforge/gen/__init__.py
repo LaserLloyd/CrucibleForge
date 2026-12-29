@@ -288,7 +288,7 @@ def materialize_case(case: dict, release_seed_: str | None = None) -> dict:
 
 
 #: materialised keys that are not what the generator produces (left out of content_digest)
-_NOT_CONTENT = ("meta", "_gen_release_seed", "ladder_pack")
+_NOT_CONTENT = ("meta", "_gen_release_seed", "ladder_pack", "ladder_staged")
 
 
 def content_digest(case: dict, with_location: bool = False) -> str:

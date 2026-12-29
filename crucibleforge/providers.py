@@ -1350,6 +1350,36 @@ class Provider:
                     spend.note_judge_call(result)
             return result
 
+    def request_extras(self, model_id: str, extra_body: dict | None) -> tuple[dict, dict, str | None]:
+        """(body extras, routing header, per-call body field) of one request: the provider's and the caller's
+        ``extra_body`` plus what the engine adds by itself. The one place that builds it: a call sends it, and
+        the stored-row check (sentcheck) compares against it. The third value names the body field whose value is
+        made per call (a prompt-cache routing key), when the engine adds one."""
+        body_extra = merge_extra_body(self.extra_body, extra_body)
+        if self.reasoning_replay:
+            # The chain must arrive in reasoning_content for the replay to
+            # work, and MiniMax's API only does that when reasoning_split is
+            # set (it normalises M3/M2.x's inline <think> into the channel the
+            # tool path already speaks). It is REQUIRED to be true on
+            # M3.1-Flash (the API 400s on false) and is accepted by all six
+            # MiniMax models. Every request to this provider carries it.
+            body_extra["reasoning_split"] = True
+        header: dict = {}
+        per_call = None
+        route = cache_route_for(self.base_url, self.cache_route)
+        if route:
+            where, field_name = route
+            if where == "body" and field_name not in body_extra:
+                per_call = field_name
+            key = (spend.call_key() if cache_route_scope_for(self.base_url, self.cache_route_scope) == "call"
+                   else spend.episode_key(model_id))
+            if key:
+                if where == "header":
+                    header[field_name] = key
+                else:
+                    body_extra.setdefault(field_name, key)
+        return body_extra, header, per_call
+
     def _chat(self, model_id: str, messages: list[dict], *,
               client_name: str | None = None, **kw):
         """:meth:`_request`, with its reply (or that there was none) noted for this thread (api.last_reply)."""
@@ -1376,15 +1406,7 @@ class Provider:
             return claudecode.run_chat(model_id, messages, timeout=self.timeout,
                                        tools=kw.get("tools"), effort=kw.get("cc_effort"))
         from .api import stream_chat_retried
-        body_extra = merge_extra_body(self.extra_body, kw.pop("extra_body", None))
-        if self.reasoning_replay:
-            # The chain must arrive in reasoning_content for the replay to
-            # work, and MiniMax's API only does that when reasoning_split is
-            # set (it normalises M3/M2.x's inline <think> into the channel the
-            # tool path already speaks). It is REQUIRED to be true on
-            # M3.1-Flash (the API 400s on false) and is accepted by all six
-            # MiniMax models. Every request to this provider carries it.
-            body_extra["reasoning_split"] = True
+        body_extra, key_header, _ = self.request_extras(model_id, kw.pop("extra_body", None))
         kw.setdefault("timeout", self.timeout)
         if self.rename_params:
             kw.setdefault("rename_params", self.rename_params)
@@ -1396,17 +1418,8 @@ class Provider:
             kw.setdefault("priority", self.request_priority)
         if self.type == "anthropic":
             kw["wire"] = "anthropic"
-        route = cache_route_for(self.base_url, self.cache_route)
-        key = None
-        if route:
-            key = (spend.call_key() if cache_route_scope_for(self.base_url, self.cache_route_scope) == "call"
-                   else spend.episode_key(model_id))
-        if key:
-            where, field_name = route
-            if where == "header":
-                headers.setdefault(field_name, key)
-            else:
-                body_extra.setdefault(field_name, key)
+        for name, value in key_header.items():
+            headers.setdefault(name, value)
         price = self.prices.get(model_id)
         # the spend gate's type: "local" for an OpenAI-shaped server on a local address (is_hosted), never billed
         stype = self.type if self.is_hosted else "local"

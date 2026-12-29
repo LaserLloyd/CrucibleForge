@@ -80,24 +80,46 @@ def _cut(row: dict) -> bool:
 
 
 def over_budget(row: dict) -> int | None:
-    """Reasoning tokens the server reported beyond the budget sent (``reasoning_tokens - max_tokens_sent``, > 0), or
-    None. Some hosted routes do not enforce ``max_tokens`` on the reasoning channel: recorded, never cut."""
+    """Reasoning tokens the server reported beyond the budget sent (> 0), or None. The budget is sent with every
+    reply, so a multi-turn row is compared reply by reply (``reply_over_budget``, stamped by its loop); without that
+    stamp, against the task's total allowance: replies x the smallest limit in ``turn_budgets`` when the row records
+    them, else x ``max_tokens_sent``. Some hosted routes do not enforce ``max_tokens`` on the reasoning channel:
+    recorded, never cut. The result is stored as ``over_budget`` when the row is written and the report reads that
+    stored value: rows written before the per-reply reading keep the old one (the task's sum against one limit)."""
     m = row.get("metrics") or {}
     rt = m.get("reasoning_tokens") if m.get("reasoning_tokens_source") == "server" else None
     sent = row.get("max_tokens_sent")
     try:
-        d = int(rt) - int(sent) if rt is not None and sent else 0
+        if rt is None or not sent:
+            return None
+        n = int(m.get("n_turns") or 1)
+        if n > 1 and row.get("reply_over_budget") is not None:
+            d = int(row["reply_over_budget"])
+        else:
+            limits = [int(b) for b in row.get("turn_budgets") or [] if b] if n > 1 else []
+            d = int(rt) - (min(limits) if limits else int(sent)) * max(1, n)
     except (TypeError, ValueError):
         return None
     return d if d > 0 else None
 
 
+def replies_cut(row: dict) -> int:
+    """Replies of a multi-turn task that stopped at the limit (the console, agent and scripted-tool loops count
+    them), whether or
+    not the task then ended by its own rules (``cut`` stays the row's scoring verdict)."""
+    block = row.get("console") or row.get("agent") or {}
+    return int(row.get("replies_cut") or block.get("truncated_turns") or 0)
+
+
 def row_fields(row: dict, *, settled_thinking=None, extra_body: dict | None = None,
                cc_effort: str | None = None) -> dict:
-    """The five disclosure fields of ``row`` (a row as the runner built it)."""
+    """The five disclosure fields of ``row`` (a row as the runner built it), plus ``replies_cut`` when a reply of
+    its task was cut."""
     m = row.get("metrics") or {}
     rt = m.get("reasoning_tokens") if m.get("reasoning_tokens_source") == "server" else None
-    return {"thinking": _thinking(row, settled_thinking),
+    n_cut = replies_cut(row)
+    return {**({"replies_cut": n_cut} if n_cut else {}),
+            "thinking": _thinking(row, settled_thinking),
             "effort": effort_sent(extra_body, cc_effort),
             "reasoning_tokens": rt,
             "finish_reason": row.get("finish_reason"),
