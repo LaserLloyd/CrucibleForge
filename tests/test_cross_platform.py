@@ -291,12 +291,14 @@ def test_environment_variable_opt_in_is_honoured(monkeypatch):
     travel with them."""
     monkeypatch.setenv("CRUCIBLEFORGE_ALLOW_UNSANDBOXED", "1")
     import importlib
+    registered = dict(graders.GRADERS)          # the reload rebuilds GRADERS: keep the generator families other tests need
     reloaded = importlib.reload(graders)
     try:
         assert reloaded.ALLOW_UNSANDBOXED is True
     finally:
         monkeypatch.delenv("CRUCIBLEFORGE_ALLOW_UNSANDBOXED")
         importlib.reload(graders)
+        graders.GRADERS.update(registered)
 
 
 def test_cli_refuses_early_for_the_commands_that_execute_code(monkeypatch, capsys):

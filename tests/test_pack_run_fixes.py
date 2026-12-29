@@ -316,7 +316,7 @@ def test_a_dir_the_environment_named_through_a_link_is_refused(tmp_path, monkeyp
     _refused(board, monkeypatch, tmp_path)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes anywhere")
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root writes anywhere; needs POSIX file permissions")
 @pytest.mark.parametrize("sub", ["", "missing"])
 def test_an_unwritable_results_dir_is_a_clean_refusal(tmp_path, monkeypatch, sub):
     ro = tmp_path / "ro"

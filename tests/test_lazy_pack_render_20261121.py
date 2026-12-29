@@ -50,7 +50,7 @@ def test_the_fixes_pack_is_live():
     profiles.set_active("bench45")
     p = profiles.load_profile("bench45")
     sets = ladder.discover(p, staged=False)
-    assert [(s["n"], s["level"], len(s["cases"])) for s in sets["work/c3_fix"]] == [(3, 1, 6)]
+    assert [(s["n"], s["level"], len(s["cases"])) for s in sets["work/c3_fix"]] == [(3, 1, 6), (4, 2, 3)]
 
 
 # ------------------------------------------------------------------------------------------- nothing renders at load

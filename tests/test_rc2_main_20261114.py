@@ -139,10 +139,11 @@ def test_rc2_main_packs_sit_under_its_scored_parts(monkeypatch):
     prof = _load(monkeypatch, "rc2-main")
     run = ladder.discover(prof, staged=False)
     assert {k: [s["level"] for s in v] for k, v in run.items() if k.startswith(("work/c", "chat/h"))} == {
-        "work/c1_implied": [1, 1], "work/c2_trace": [1],
-        "work/c2_predict": [1], "chat/h6_know": [1]}   # c2_predict = the hard Predict trio (PACKS2 2026-11-14)
-    # integration 2026-11-20: c1 set-2 = CQ1-3 and h6_know set-3 = EVERYGAP are live; Chat's KNOWGAP (set-1) stays staged
-    assert [s["n"] for s in run["chat/h6_know"]] == [3]
+        "work/c1_implied": [1, 1, 2], "work/c2_trace": [1, 2],
+        "work/c2_predict": [1], "chat/h6_know": [1, 2, 3]}   # c2_predict = the hard Predict trio (PACKS2 2026-11-14)
+    # later live sets: c1 set-3 (shortest tape), c2_trace set-3 (smallest input), h6_know set-4 (one store) and set-5
+    # (unreliable witnesses); Chat's KNOWGAP (set-1) stays staged
+    assert [s["n"] for s in run["chat/h6_know"]] == [3, 4, 5]
     assert "chat/h6_know" in ladder.discover(prof, staged=True)
     assert report._ladder_sets(prof).keys() >= {"work/c1_implied", "work/c2_trace"}
 
