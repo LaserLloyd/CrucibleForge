@@ -28,7 +28,7 @@ def standard(monkeypatch):
 def test_cq_is_discovered_under_writes_for_the_release_composition(standard):
     found = ladder.discover(standard, staged=True)
     seq = found["work/c1_implied"]
-    assert [s["n"] for s in seq] == [1, 2]
+    assert [s["n"] for s in seq] == [1, 2, 3]            # 3 = SHORTTAPE, staged (level 2)
     cq = seq[1]
     assert cq["cases"] == CQ_IDS and cq["level"] == 1 and cq["points"] == 1.0 and cq["budget"] == 65536
     assert cq["item"] == "CQ-FROMSCRATCH"
@@ -128,7 +128,7 @@ def test_a_new_pack_file_moves_no_stamp_and_no_standard_set(standard, tmp_path):
     assert {k: v for k, v in t1.items() if k in t0} == t0            # every existing case stamp identical
     d0 = ladder.discover(standard, dirs=[base], staged=True)
     d1 = ladder.discover(standard, dirs=[dummy], staged=True)
-    assert [s["n"] for s in d1["work/c1_implied"]] == [1, 2, 9]
+    assert [s["n"] for s in d1["work/c1_implied"]] == [1, 2, 9, 3]    # by (level, n): 3 = the staged SHORTTAPE, level 2
     def bare(seq):                                                    # a set without its path (the trees differ)
         return [{k: v for k, v in s.items() if k != "path"} for s in seq if s["n"] != 9]
     for key in d0:                                                    # the standard sets of every part are as before

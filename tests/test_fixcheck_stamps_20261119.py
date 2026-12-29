@@ -18,7 +18,7 @@ def test_every_stamp_is_unchanged_against_the_generation_tip():
     want = json.loads(FIXTURE.read_text(encoding="utf-8"))
     # families added after the tip (staged GAP packs, 2026-11-20) are not in the fixture; every family that WAS in
     # it must keep its stamp
-    assert set(gen.families()) - set(want) <= {"patchgap", "toolgap", "everygap", "patchtough"}
+    assert set(gen.families()) - set(want) <= {"patchgap", "toolgap", "everygap", "patchtough", "toolprobe"}
     now = {fam: G.stamp(fam) for fam in want}
     assert now == want
 

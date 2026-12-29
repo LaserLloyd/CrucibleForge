@@ -56,5 +56,11 @@
  "everygap": "b0b2f1681b4e",
  "patchgap": "4edd6592f540",
  "patchtough": "aa014edfa414",
- "toolgap": "4b58b7253583"
+ "toolgap": "4b58b7253583",
+"shorttape": "dd78fac00dbb",
+"onestore": "1e4eac18267f",
+"hearsay": "d68964f97551",
+"leastinput": "f05ed3abefa9",
+"leastpatch": "02751f705fec",
+"toolprobe": "314a2d6c4dfd"
 }

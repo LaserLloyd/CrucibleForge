@@ -301,16 +301,16 @@ def test_rc1_main_ladder_packs_reproduce_measured_instances(monkeypatch):
     from crucibleforge import gen as _gen
     prof = _load(monkeypatch, "rc1-main")
     sets = ladder.discover(prof, staged=True)
-    # c2 set-2 closed (draft); c5 set-1 (PROBE) deleted; c5 set-2 = LAG1-2 (PACKS2, 2026-11-15). Integration 2026-11-20:
+    # c1 set-3 (level 2) = SHORTTAPE, staged; h6 set-4 (level 2) = ONESTORE, staged; set-5 (level 3) = HEARSAY, staged; c2 set-3 (level 2) = LEASTINPUT, staged; c3 set-4 (level 2) = LEASTPATCH, staged. c2 set-2 closed (draft); c5 set-1 (PROBE) deleted; c5 set-2 = LAG1-2 (PACKS2, 2026-11-15). Integration 2026-11-20:
     # c1 set-2 = CQ1-3, c5 set-3 = TOOLGAP, h6 set-3 = EVERYGAP (live); c3 set-2 = PATCHTOUGH (staged, moved to cases/staged/work/c3_fix
     # in stamp-2 item D so it is outside discovery; rc1-main is the one composition with a c3_fix part). c3 set-1 (PATCHGAP, staged) left cases/ladder in the integration fix pass, as the
     # PROBE draft did: its render cost >145 s in every process that loads cases
     assert {k: [s["level"] for s in v] for k, v in sets.items() if k.split("/")[1][:1] in "ch" and "_" in k} == {
-        "work/c1_implied": [1, 1], "work/c2_trace": [1], "chat/h6_know": [1, 1],
-        "work/c5_tools": [1, 2], "work/c3_fix": [1]}
+        "work/c1_implied": [1, 1, 2], "work/c2_trace": [1, 2], "chat/h6_know": [1, 1, 2, 3],
+        "work/c5_tools": [1, 2, 3], "work/c3_fix": [1, 2]}
     # PATCHTOUGH lives in cases/staged, outside discovery (stamp-2 D); the c3_fix set here is step 2's live Fixes
     # pack (set-3, patchfix L5-7; pack questions render lazily since 2026-11-21)
-    assert [s["n"] for s in sets["work/c3_fix"]] == [3]
+    assert [s["n"] for s in sets["work/c3_fix"]] == [3, 4]
     live = ladder.discover(prof, staged=False)
     assert [s["n"] for s in live["chat/h6_know"]] == [3] and [s["n"] for s in live["work/c3_fix"]] == [3]
     routed = _load(monkeypatch, "main-routed")
@@ -442,7 +442,7 @@ def test_rc1_main_is_an_internal_candidate_labels_and_points_only(monkeypatch):
     # PROBE (c5 set-1): its reference was too weak to anchor the ladder, so it failed verify; deleted rather
     # than kept as a closed draft (lead 2026-11-15)
     assert not (pathlib.Path(__file__).parents[1] / "cases/ladder/work/c5_tools/set-1.json").exists()
-    assert [s["n"] for s in ladder.discover(prof, staged=True)["work/c2_trace"]] == [1]
+    assert [s["n"] for s in ladder.discover(prof, staged=True)["work/c2_trace"]] == [1, 3]   # 3 = LEASTINPUT, staged (level 2)
     fx = json.loads((pathlib.Path(__file__).parent / "fixtures" / "rc1_main_rc1_tree_instances.json").read_text(encoding="utf-8"))
 
     def key(c):

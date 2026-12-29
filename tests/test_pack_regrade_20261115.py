@@ -52,8 +52,8 @@ def test_a_stale_pack_row_sent_identically_is_regraded_and_stamped_current(case)
     assert new.get("elements") == want.get("elements")
     assert new["regraded_by"]["pack"] is True and new["regraded_by"]["from_revision"] == "00000000"
     assert row["case_revision"] == "00000000"                       # the stored row is not touched
-    # idempotent: the superseding row is current
-    assert [r["status"] for r in regrade.plan_pack([new], "again")] == ["current"]
+    # idempotent: nothing left to write (this hand-made row carries no grader stamp, and is said so)
+    assert [r["status"] for r in regrade.plan_pack([new], "again")] == ["unstamped"]
 
 
 def test_a_pack_row_whose_prompt_differs_is_refused(case):

@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from crucibleforge import gen
+from crucibleforge.gen import _witness
 
 gen.discover()
 FAMILIES = sorted(gen.REGISTRY)
@@ -34,26 +35,40 @@ POOL = 8
 SLOW = {"combsyn": 5}
 #: generator keys a family needs beyond type/level/variant
 EXTRA = {"solversyn": {"ffseed": 3}}
+#: families served from a stored bank, not generated on demand: only the banked (release seed, case id) pairs
+#: exist, one item per variant and level, so their units are those pairs and cover every variant
+BANKED = {"shorttape": (gen.DEFAULT_RELEASE_SEED, "PK-C1-SHORTTAPE-{variant}-{level}"),
+          "leastpatch": (gen.DEFAULT_RELEASE_SEED, "PK-C3-LEASTPATCH-{variant}-{level}")}
+
+
+def _seed(fam: str) -> str:
+    return BANKED[fam][0] if fam in BANKED else "r"
 
 
 def _units(fam: str) -> list[tuple[dict, str]]:
     m = gen.REGISTRY[fam]
-    vs = list(getattr(m, "VARIANTS", ()) or [None])[:1]
+    vs = list(getattr(m, "VARIANTS", ()) or [None])
+    if fam not in BANKED:
+        vs = vs[:1]
     out = []
     for v in vs:
         levels = m.LEVELS[v] if (v is not None and v in m.LEVELS) else m.LEVELS
         lv = sorted(k for k in levels if isinstance(k, int))
         top = max([x for x in lv if x <= SLOW[fam]] or lv[:1]) if fam in SLOW else lv[-1]
         for level in sorted({lv[0], top}):
-            for cid in (("D1",) if fam in SLOW else ("D1", "D2")):
+            if fam in BANKED:
+                cids = (BANKED[fam][1].format(variant=str(v).upper(), level=level),)
+            else:
+                cids = ("D1",) if fam in SLOW else ("D1", "D2")
+            for cid in cids:
                 out.append(({"type": fam, "level": level, **({"variant": v} if v else {}),
                              **EXTRA.get(fam, {})}, cid))
     return out
 
 
 def _snap(m, g, cid) -> str:
-    inst = m.materialize(dict(g), release_seed="r", case_id=cid)
-    ref = m.reference(dict(g), release_seed="r", case_id=cid)
+    inst = m.materialize(dict(g), release_seed=_seed(g["type"]), case_id=cid)
+    ref = m.reference(dict(g), release_seed=_seed(g["type"]), case_id=cid)
     return json.dumps(inst, sort_keys=True, default=str) + "\x00" + ref
 
 
@@ -65,9 +80,11 @@ def _guard(fam: str, materialise, grade):
     except gen.GeneratorError as e:
         if "bank not found" in str(e):
             pytest.skip(str(e))              # a family whose data ships with a pack (theme_rp)
+        if fam in BANKED and not _witness.available():
+            pytest.skip(str(e))              # shorttape, leastpatch: their best answers are not in the repository
         raise
-    insts = [m.materialize(dict(g), release_seed="r", case_id=c) for g, c in us]
-    refs = [m.reference(dict(g), release_seed="r", case_id=c) for g, c in us]
+    insts = [m.materialize(dict(g), release_seed=_seed(fam), case_id=c) for g, c in us]
+    refs = [m.reference(dict(g), release_seed=_seed(fam), case_id=c) for g, c in us]
     #: the serial grade of each reference (1.0 for most families; a console family's
     #: reference is scored by its simulator, compactor's = 0.85): the pool must reproduce it
     want = [grade(m, us[i], refs[i], insts[i]) for i in range(len(us))]
