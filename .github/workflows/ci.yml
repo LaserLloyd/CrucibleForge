@@ -163,7 +163,10 @@ jobs:
             uv run crucibleforge --allow-unsandboxed cases verify > verify.out 2>&1
           fi
           tail -n 5 verify.out
+          n_private=$(grep '^FAIL' verify.out | grep -c 'CRUCIBLEFORGE_PACK_WITNESSES' || true)
+          echo "cases verify: $n_private finding(s) need the private pack answers (shorttape, leastpatch) on this runner"
           grep '^FAIL' verify.out \
+            | grep -v 'CRUCIBLEFORGE_PACK_WITNESSES' \
             | sed -E 's#(FAIL ladder: ).*cases[/\\]+ladder[/\\]+([A-Za-z_0-9]+)[/\\]+([A-Za-z_0-9]+):#\1cases/ladder/\2/\3:#' \
             | sort -u > verify-found.txt
           sort -u .github/cases-verify-known.txt > verify-known.txt

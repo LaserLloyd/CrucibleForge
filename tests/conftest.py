@@ -392,11 +392,17 @@ def case_set_check():
     import _staged45     # wired cases only: the staged sets are gated when wired (tests/_staged45.py)
     cases = [c for c in config.load_cases() if not (c.get("ladder_pack") and _staged45.listed(c["ladder_pack"]))]
 
+    from crucibleforge.gen import _witness
+
     def one(c):
         try:
-            return verify_cases._check(c)
+            errors = verify_cases._check(c)
         except Unsupported:
             return None
+        if (not _witness.available() and errors
+                and all(_witness.ENV in str(e) for e in errors)):
+            return None             # the private best answers (shorttape, leastpatch): not runnable without them
+        return errors
 
     raw = os.environ.get("CRUCIBLEFORGE_VERIFY_WORKERS", "").strip()
     workers = int(raw) if raw.isdigit() and int(raw) > 0 else min(4, max(1, (os.cpu_count() or 2) // 4))
