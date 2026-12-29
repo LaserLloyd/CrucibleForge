@@ -28,7 +28,7 @@ def standard(monkeypatch):
 def test_cq_is_discovered_under_writes_for_the_release_composition(standard):
     found = ladder.discover(standard, staged=True)
     seq = found["work/c1_implied"]
-    assert [s["n"] for s in seq] == [1, 2, 3]            # 3 = SHORTTAPE, staged (level 2)
+    assert [s["n"] for s in seq] == [1, 2, 3]            # 3 = SHORTTAPE (level 2)
     cq = seq[1]
     assert cq["cases"] == CQ_IDS and cq["level"] == 1 and cq["points"] == 1.0 and cq["budget"] == 65536
     assert cq["item"] == "CQ-FROMSCRATCH"
@@ -42,7 +42,8 @@ def test_cq_is_discovered_under_writes_for_the_release_composition(standard):
     live = ladder.discover(standard, staged=False)
     assert sorted(live) == sorted(["chat/h6_know", *chat_pk, *nsfw_pk, "work/c1_implied", "work/c2_predict",
                                    "work/c2_trace", "work/c3_fix", "work/c5_tools"])
-    assert [s["n"] for s in live["chat/h6_know"]] == [3]
+    assert [s["n"] for s in live["chat/h6_know"]] == [3, 4, 5]            # ONESTORE and HEARSAY live 2026-12-29
+    assert [s["n"] for s in live["work/c3_fix"]] == [3, 4] and [s["n"] for s in live["work/c2_trace"]] == [1, 3]
 
 
 def test_the_items_are_the_4_1_text_byte_for_byte():
@@ -68,9 +69,10 @@ def test_cq_is_locked_below_the_gate_and_opens_at_it_with_the_implied_pack(stand
     unlock = ladder.unlock_share(standard)
     assert unlock == 0.9
     below = ladder.states(0.8999, {}, seq, unlock)
-    assert below == {1: "locked", 2: "locked"}
+    assert below == {1: "locked", 2: "locked", 3: "locked"}
     at = ladder.states(0.90, {}, seq, unlock)
-    assert at == {1: "pending", 2: "pending"}          # one level: both open together, both unrun until generated
+    # level 1 (IMPLIED and CQ) opens together, both unrun until generated; SHORTTAPE (level 2, live 2026-12-29) waits
+    assert at == {1: "pending", 2: "pending", 3: "locked"}
 
 
 def test_pack_points_are_separate_from_standard_points(standard):

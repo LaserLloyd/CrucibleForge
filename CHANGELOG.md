@@ -6,17 +6,17 @@ was ever published as Gauntlet, so there is no migration to do — the entries
 below are kept because the engineering they record is real, not to narrate a
 rename.
 
-## Unreleased (after 4.5.1)
+## 4.5.2 - 2026-12-29
 
 No test question of a running test, no calibration, weight or mark changed and no existing grader stamp moves. The scorer
 stamp moves once, with the bonus fix below (it adds a function to `totals45.py`).
 
-- **Six bonus packs, staged (off).** Shortest tape (`shorttape`, Writes working code, level 2), The smallest repair
+- **Six bonus packs, live.** Shortest tape (`shorttape`, Writes working code, level 2), The smallest repair
   (`leastpatch`, Fixes and changes existing code, level 2), The costliest input (`leastinput`, Reads and traces code,
   level 2), One store, many orders (`onestore`, Everyday instructions, level 2), Unreliable witnesses (`hearsay`,
   Everyday instructions, level 3) and a further tools pack, "find out first" (`toolprobe`, Uses tools, level 3). All are
-  graded by code, no judge. They run only with `--include-staged` and a scratch results folder; without it nothing a run
-  asks or scores changes. Families, limits and scoring: `docs/PACKS.md`.
+  graded by code, no judge. Each opens at 90% on its part's standard questions and on every earlier pack of that part.
+  Families, limits and scoring: `docs/PACKS.md`.
 - **Best answers kept out.** `shorttape` and `leastpatch` are served from stored banks, which hold the tasks and the proven
   minimum per job but not the answers that reach it. `$CRUCIBLEFORGE_PACK_WITNESSES` names a folder that has them; only
   `reference()`, `mutants()`, the build tools and some tests need it. The answers can still be computed from what is public

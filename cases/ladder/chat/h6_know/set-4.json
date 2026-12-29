@@ -2,11 +2,10 @@
   "level": 2,
   "points": 1.0,
   "item": "ONESTORE",
-  "status": "staged",
   "repeats": 1,
   "budget": 128000,
   "context": 131072,
-  "note": "ONESTORE, \"One store, many orders\": level 2 of Everyday instructions, above EVERYGAP (set-3). STAGED: not run or scored unless --include-staged is passed with a scratch results directory; the owner checks the pack before it is switched on. Three single-turn items, one run each: a last dinner at an inn at levels 3 and 4 (26 and 32 lines) and lantern floats at level 4 (32 lines); many exact rules of one line and between lines, all drawing on one store; score = how much of the store is put to use above what random first-fit reaches. Graded by code, no judge. Reply limit 128,000 tokens, thinking included (or the model's own limit if lower), stated in every prompt; a cut reply scores 0. The development record is kept outside this repository.",
+  "note": "ONESTORE, \"One store, many orders\": level 2 of Everyday instructions, above EVERYGAP (set-3). Three single-turn items, one run each: a last dinner at an inn at levels 3 and 4 (26 and 32 lines) and lantern floats at level 4 (32 lines); many exact rules of one line and between lines, all drawing on one store; score = how much of the store is put to use above what random first-fit reaches. Graded by code, no judge. Reply limit 128,000 tokens, thinking included (or the model's own limit if lower), stated in every prompt; a cut reply scores 0.",
   "cases": [
     {
       "id": "PK-H6-ONESTORE-INN-3",

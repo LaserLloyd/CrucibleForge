@@ -2,10 +2,9 @@
  "level": 2,
  "points": 1.0,
  "item": "LEASTINPUT",
- "status": "staged",
  "budget": 128000,
  "context": 131072,
- "note": "LEASTINPUT, \"The costliest input\": level 2 of Reads and traces code, above BLACKBOX (set-1). STAGED: not run or scored unless --include-staged is passed with a scratch results directory; the owner checks the pack before it is switched on. Three single-turn items, the hard level (inputs 0 to 19,999) of three invented machines (a harbour office that restamps docket numbers, a ghost who runs a night lift, a marble clock); three programs per item. The model names, without running anything, the input that runs each program longest and its step count. A program scores 1.00 for the largest step count, falling in a straight line to 0 at the best of inputs 0 to 199, halved when the stated count is wrong. Graded by code, no judge; keys come from running every input when the item is dealt. Reply limit 128,000 tokens, thinking included, stated in every prompt; a cut reply scores 0.",
+ "note": "LEASTINPUT, \"The costliest input\": level 2 of Reads and traces code, above BLACKBOX (set-1). Three single-turn items, the hard level (inputs 0 to 19,999) of three invented machines (a harbour office that restamps docket numbers, a ghost who runs a night lift, a marble clock); three programs per item. The model names, without running anything, the input that runs each program longest and its step count. A program scores 1.00 for the largest step count, falling in a straight line to 0 at the best of inputs 0 to 199, halved when the stated count is wrong. Graded by code, no judge; keys come from running every input when the item is dealt. Reply limit 128,000 tokens, thinking included, stated in every prompt; a cut reply scores 0.",
  "cases": [
   {
    "id": "PK-C2-LEASTINPUT-HARBOUR-HARD-A",

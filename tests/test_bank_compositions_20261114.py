@@ -312,7 +312,7 @@ def test_rc1_main_ladder_packs_reproduce_measured_instances(monkeypatch):
     # pack (set-3, patchfix L5-7; pack questions render lazily since 2026-11-21)
     assert [s["n"] for s in sets["work/c3_fix"]] == [3, 4]
     live = ladder.discover(prof, staged=False)
-    assert [s["n"] for s in live["chat/h6_know"]] == [3] and [s["n"] for s in live["work/c3_fix"]] == [3]
+    assert [s["n"] for s in live["chat/h6_know"]] == [3, 4, 5] and [s["n"] for s in live["work/c3_fix"]] == [3, 4]
     routed = _load(monkeypatch, "main-routed")
     assert not set(ladder.discover(routed, staged=True)) & {"work/c1_implied", "work/c2_trace", "work/c5_tools",
                                                              "chat/h6_know"}

@@ -2,11 +2,10 @@
  "level": 2,
  "points": 1.0,
  "item": "LEASTPATCH",
- "status": "staged",
  "budget": 128000,
  "context": 131072,
  "repeats": 1,
- "note": "LEASTPATCH, \"The smallest repair\": level 2 of Fixes and changes existing code, above PATCHFIX (set-3). STAGED: not run or scored unless --include-staged is passed with a scratch results directory; the owner checks the pack before it is switched on. Three single-turn items, one for each of three invented machines (a punched-tape workshop, harbour bell tapes whose drums turn after every instruction, a three-shelf dumbwaiter), all at 5 patches (the bank also holds 4-patch items as spares, not in this set); four jobs each, one finished tape per job. A job scores 1.00 only when the tape does the new job on all 16 inputs with the proven smallest number of patches; anything else 0. Graded by code, no judge. The proven minima come from an exhaustive search and are stored (crucibleforge/gen/_leastpatch_bank.json, built by tools/build_leastpatch_bank.py). Reply limit 128,000 tokens, thinking included, stated in every prompt; a cut reply scores 0.",
+ "note": "LEASTPATCH, \"The smallest repair\": level 2 of Fixes and changes existing code, above PATCHFIX (set-3). Three single-turn items, one for each of three invented machines (a punched-tape workshop, harbour bell tapes whose drums turn after every instruction, a three-shelf dumbwaiter), all at 5 patches (the bank also holds 4-patch items as spares, not in this set); four jobs each, one finished tape per job. A job scores 1.00 only when the tape does the new job on all 16 inputs with the proven smallest number of patches; anything else 0. Graded by code, no judge. The proven minima come from an exhaustive search and are stored (crucibleforge/gen/_leastpatch_bank.json, built by tools/build_leastpatch_bank.py). Reply limit 128,000 tokens, thinking included, stated in every prompt; a cut reply scores 0.",
  "cases": [
   {
    "id": "PK-C3-LEASTPATCH-PARROT-5",

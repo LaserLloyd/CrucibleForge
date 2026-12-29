@@ -159,7 +159,7 @@ Fifteen small checked tasks, one run each (0.5 point), plus three invented-docum
 | LX6-absent-12k | In a ~12k-token document, answer a question whose fact is absent (must say not stated, not use a nearby fact) | contains key |
 | FLAT-rc2_know3_L3-001 to -003 | Answer 16 questions over 4 invented documents (value, NOT STATED or CONFLICT): lookups, sums, unit conversions, corrections, look-alike traps | answer key; 8 twin pairs, a question passes only with its twin |
 
-Packs: EVERYGAP (`h6_know` set-3) LIVE; ONESTORE (`h6_know` set-4) and KNOWGAP set-1 staged (they do not run).
+Packs: EVERYGAP (`h6_know` set-3), ONESTORE (`h6_know` set-4) and HEARSAY (`h6_know` set-5) LIVE; KNOWGAP set-1 staged (it does not run).
 
 ---
 

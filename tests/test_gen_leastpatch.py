@@ -1,4 +1,4 @@
-"""LEASTPATCH ("The smallest repair"): the staged "Fixes and changes existing code" pack, level 2 of work/c3_fix.
+"""LEASTPATCH ("The smallest repair"): the live "Fixes and changes existing code" pack, level 2 of work/c3_fix.
 Determinism, the stored proven minima (re-proved by search for a sample), witnesses, each grading rule, parity with the
 grader the pack was piloted with, the no-model players on the release-seed items, the reply limit, and that the pack
 stays off by default."""
@@ -697,14 +697,14 @@ def test_no_model_players_stay_low_on_the_release_items(items):
     assert max(means.values()) <= 0.25, {k: round(v, 3) for k, v in means.items() if v}
 
 
-# ------------------------------------------------------------------ the pack: staged, reply limit
+# ------------------------------------------------------------------ the pack: live (2026-12-29), reply limit
 def spec():
     return json.loads(SET.read_text(encoding="utf-8"))
 
 
 def test_set_file():
     s = spec()
-    assert s["status"] == "staged" and s["level"] == 2 and s["points"] == 1.0 and s["budget"] == 128000 and s["repeats"] == 1
+    assert not ladder.is_staged(s) and s["level"] == 2 and s["points"] == 1.0 and s["budget"] == 128000 and s["repeats"] == 1
     assert [(c["generator"]["variant"], c["generator"]["level"]) for c in s["cases"]] == PACK
     assert [c["id"] for c in s["cases"]] == [cid(*k) for k in PACK]
     assert s["context"] == WINDOW
@@ -773,17 +773,18 @@ def _default_view():
     return found, sorted(cases), sorted(ladder.all_ladder_case_ids(prof)), ladder.case_levels(prof)
 
 
-def test_off_by_default(monkeypatch, tmp_path):
-    """Discovery, the runnable case set and the pack maxima are the same with the set file there and without it."""
+def test_live_by_default(monkeypatch, tmp_path):
+    """Discovery, the runnable case set and the pack maxima include the pack now that it is live (2026-12-29)."""
     monkeypatch.delenv(ladder.STAGED_ENV, raising=False)
-    assert SET.is_file()
+    assert SET.is_file() and not ladder.is_staged(json.loads(SET.read_text(encoding="utf-8")))
     with_file = _default_view()
-    assert not any("LEASTPATCH" in i for i in with_file[1] + with_file[2])
+    assert any("LEASTPATCH" in i for i in with_file[1] + with_file[2])
+    prof = profiles.load_profile("bench45")
+    live = ladder.discover(prof, dirs=[ROOT / "cases/ladder"])["work/c3_fix"]
+    assert [(s["n"], s["level"]) for s in live if s["n"] == 4] == [(4, 2)]
     copy = tmp_path / "ladder"
     shutil.copytree(ROOT / "cases/ladder", copy)
     (copy / "work/c3_fix/set-4.json").unlink()
     monkeypatch.setattr(ladder, "LADDER_DIR", copy)
-    assert _default_view() == with_file
-    prof = profiles.load_profile("bench45")
-    staged = ladder.discover(prof, dirs=[ROOT / "cases/ladder"], staged=True)["work/c3_fix"]
-    assert [(s["n"], s["level"]) for s in staged if s["n"] == 4] == [(4, 2)]
+    assert _default_view() != with_file
+

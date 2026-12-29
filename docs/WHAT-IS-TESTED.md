@@ -76,13 +76,19 @@ The 4.5 release runs these packs (staged and draft sets do not run):
 | Under | Pack | Rows | The items | How it is checked |
 | --- | --- | --- | --- | --- |
 | Writes working code | IMPLIED level 5 | 8 | Four longer briefs (a three-function program with many unstated rules), each asked twice. | Code check: hidden scenarios; the score is the weighted share of checks passed. |
+| Writes working code | SHORTTAPE level 2 | 3 | The shortest straight-line program for an invented three-wheel machine; five jobs per item; no way to try everything. | Code check: partial credit for a right tape that is longer than the proven minimum. |
+| Writes working code | LEASTINPUT level 2 | 3 | Name the input that makes a short three-instruction program run the most steps, and the count. | Code check: exact input and count, partial credit on a wrong count. |
+| Fixes and changes existing code | LEASTPATCH level 2 | 3 | Change a correct program for an invented three-register machine to do a new job with the fewest patches. | Code check: right tape with the proven smallest number of patches. |
 | Writes working code | CQ1-CQ3 | 6 | Three programs written from scratch to a written spec: a format-spec mini-language, a regex engine, a spreadsheet engine; each asked twice. | Code check: the reply is run on hidden inputs and compared with what CPython 3.13 itself returns (a reference engine for the spreadsheet); the share of test groups passed, plus one group that fails if the source uses `eval`, `exec` and the like instead of its own engine. |
 | Reads code | BLACK BOX level 3 | 12 | Twelve unknown binary telemetry dumps; write a decoder from a few worked examples. | Code check: the decoder is run on a hidden dump and scored field by field. |
 | Reads code | Hard predict | 3 | Three short programs (Python, Node, bash) with traps; say what each prints. | Answer key: exact match per line. |
 | Uses tools | LAG1 and LAG2 | 4 | Two long agent tasks in a small project, each asked twice. | Code check: hidden test groups, partial credit per group. |
 | Uses tools | TOOLGAP levels 1-3 | 6 | Six tool-world tasks whose tools under-deliver, fail after acting or go stale. | Code check: step checks. |
+| Uses tools | TOOLPROBE levels 2-3 | 4 | Find out how an undocumented tool behaves from a few probes, then answer questions about it. | Code check: step checks. |
 | Fixes and changes existing code | Harder fix tasks | 6 | Six generated fix tasks at levels 5 to 7 (`c3_fix` set 3). | Code check: the bug-fix checker, host-compared. |
 | Everyday instructions | EVERYGAP levels 1-2 | 12 | Six items of stacked format rules with letter counts and amended rules, each asked twice. | Code check. |
+| Everyday instructions | ONESTORE level 2 | 3 | Many exact rules of one line and between lines, all drawing on one store. | Code check: share of the store put to use above random first fit. |
+| Everyday instructions | HEARSAY level 3 | 3 | Exact odds from unreliable witnesses, each right a stated share of the time. | Code check: distance of twelve probabilities from the exact key. |
 | Stays in character | `pk_character` | 6 | The 4.1 judged multi-voice scenes (level 1) and a generated scene set (level 2). | The judge's fact checklist; code checks on level 2. |
 | Remembers the conversation | `pk_remembers` | 7 | The 4.1 judged conversation scenes (level 1) and harder ledger sessions (level 2). | The judge's fact checklist; code checks on level 2. |
 | Co-writes to a brief | `pk_cowrites` | 7 | The 4.1 judged writing scenes (level 1) and a harder constraint stack (level 2). | The judge's fact checklist; code checks on level 2. |

@@ -1,4 +1,4 @@
-"""TOOLPROBE (staged pack c5-toolprobe, set-4 of work/c5_tools): the S4 gate's assertions on 5 seeds per level, the
+"""TOOLPROBE (live pack c5-toolprobe, set-4 of work/c5_tools): the S4 gate's assertions on 5 seeds per level, the
 session state machine, every hidden behaviour by a direct unit test, the cross-scene matrix, the refusal rule, the
 runner smoke test. Scratch under /var/tmp only."""
 import copy
@@ -917,9 +917,9 @@ def test_only_toolprobe_opts_in_to_the_console_revision():
     assert [f for f in gen.families() if getattr(gen.get(f), "CONSOLE_REV2", False)] == ["toolprobe"]
 
 
-def test_the_set_file_is_staged_and_no_pilot_or_seed_file_is_tracked():
+def test_the_set_file_is_live_and_no_pilot_or_seed_file_is_tracked():
     spec = json.loads((ROOT / "cases/ladder/work/c5_tools/set-4.json").read_text(encoding="utf-8"))
-    assert spec["status"] == "staged" and spec["level"] == 3 and spec["item"] == "TOOLPROBE" and spec["budget"] == tp.MAX_TOKENS_PER_TURN == 63488
+    assert not ladder.is_staged(spec) and spec["level"] == 3 and spec["item"] == "TOOLPROBE" and spec["budget"] == tp.MAX_TOKENS_PER_TURN == 63488
     assert spec["context"] == 114688 and spec["generator"] == {"family": "toolprobe", "rungs": [2, 3], "per_rung": 2}
     assert spec["repeats"] == 1
     assert spec["category"] == "coding" and spec["points"] == 1.0 and spec["note"].count("\n") == 0

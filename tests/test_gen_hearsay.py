@@ -1,4 +1,4 @@
-"""HEARSAY ("Unreliable witnesses"): a staged Everyday instructions pack of chat/h6_know. The items and scores of the
+"""HEARSAY ("Unreliable witnesses"): a live Everyday instructions pack of chat/h6_know. The items and scores of the
 draft it was built from, determinism, the exact key against a full enumeration, each grading rule, hostile replies,
 the no-model players, the reply limit, and that the pack stays off by default."""
 import hashlib
@@ -487,10 +487,10 @@ def test_a_draw_under_the_entropy_floor_is_dropped(rung, floor, monkeypatch):
     assert hearsay.deal(SEED, "wire", rung, 0)["bits"] == floor
 
 
-# ------------------------------------------------------------------ the pack: staged, reply limit
+# ------------------------------------------------------------------ the pack: live (2026-12-29), reply limit
 def test_set_file():
     s = json.loads(SET.read_text(encoding="utf-8"))
-    assert s["status"] == "staged" and s["level"] == 3 and s["repeats"] == 1 and s["points"] == 1.0 and s["budget"] == 128000
+    assert not ladder.is_staged(s) and s["level"] == 3 and s["repeats"] == 1 and s["points"] == 1.0 and s["budget"] == 128000
     assert [(c["generator"]["variant"], c["generator"]["level"]) for c in s["cases"]] == PACK
     assert [c["id"] for c in s["cases"]] == [cid(*k) for k in PACK]
     assert s["context"] == 131072                        # a 131,072-token model is not skipped
@@ -630,18 +630,18 @@ def _default_view():
     return found, sorted(cases), sorted(ladder.all_ladder_case_ids(prof)), ladder.case_levels(prof), version.cases_hash()
 
 
-def test_off_by_default(monkeypatch, tmp_path):
-    """Discovery, the runnable case set, its hash and the pack maxima are the same with the set file there and
-    without it."""
+def test_live_by_default(monkeypatch, tmp_path):
+    """Discovery, the runnable case set and the pack maxima include the pack now that it is live (2026-12-29)."""
     monkeypatch.delenv(ladder.STAGED_ENV, raising=False)
-    assert SET.is_file()
+    assert SET.is_file() and not ladder.is_staged(json.loads(SET.read_text(encoding="utf-8")))
     with_file = _default_view()
-    assert not any("HEARSAY" in i for i in with_file[1] + with_file[2])
+    assert any("HEARSAY" in i for i in with_file[1] + with_file[2])
+    prof = profiles.load_profile("bench45")
+    live = ladder.discover(prof, dirs=[ROOT / "cases/ladder"])["chat/h6_know"]
+    assert [(s["n"], s["level"]) for s in live if s["n"] == 5] == [(5, 3)]
     copy = tmp_path / "ladder"
     shutil.copytree(ROOT / "cases/ladder", copy)
     (copy / "chat/h6_know/set-5.json").unlink()
     monkeypatch.setattr(ladder, "LADDER_DIR", copy)
-    assert _default_view() == with_file
-    prof = profiles.load_profile("bench45")
-    staged = ladder.discover(prof, dirs=[ROOT / "cases/ladder"], staged=True)["chat/h6_know"]
-    assert [(s["n"], s["level"]) for s in staged if s["n"] == 5] == [(5, 3)]
+    assert _default_view() != with_file
+

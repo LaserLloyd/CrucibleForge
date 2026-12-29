@@ -1,4 +1,4 @@
-"""ONESTORE ("One store, many orders"): the staged Everyday instructions pack, level 2 of chat/h6_know. Determinism,
+"""ONESTORE ("One store, many orders"): the live Everyday instructions pack, level 2 of chat/h6_know. Determinism,
 planted keys, the second checker, the no-model players, the reply limit, and that the pack stays off by default."""
 import itertools
 import json
@@ -169,14 +169,14 @@ def test_part_score_is_the_normalised_score_and_a_cut_is_zero(items):
         assert gen.get("onestore").grade(bad, m) == 0.0
 
 
-# ------------------------------------------------------------------ the pack: staged, reply limit
+# ------------------------------------------------------------------ the pack: live (2026-12-29), reply limit
 def spec():
     return json.loads(SET.read_text(encoding="utf-8"))
 
 
 def test_set_file():
     s = spec()
-    assert s["status"] == "staged" and s["level"] == 2 and s["points"] == 1.0 and s["budget"] == 128000 and s["repeats"] == 1
+    assert not ladder.is_staged(s) and s["level"] == 2 and s["points"] == 1.0 and s["budget"] == 128000 and s["repeats"] == 1
     assert [(c["generator"]["variant"], c["generator"]["level"]) for c in s["cases"]] == PACK
     assert [c["id"] for c in s["cases"]] == [cid(*k) for k in PACK]
     assert s["context"] == 131072      # a 131,072-token window runs the pack, with a slightly shorter reply limit
@@ -408,21 +408,20 @@ def _default_view():
     return found, sorted(cases), sorted(ladder.all_ladder_case_ids(prof)), ladder.case_levels(prof)
 
 
-def test_off_by_default(monkeypatch, tmp_path):
-    """Discovery, the runnable case set and the pack maxima are the same with the set file there and without it."""
+def test_live_by_default(monkeypatch, tmp_path):
+    """Discovery, the runnable case set and the pack maxima include the pack now that it is live (2026-12-29)."""
     monkeypatch.delenv(ladder.STAGED_ENV, raising=False)
-    assert SET.is_file()
+    assert SET.is_file() and not ladder.is_staged(json.loads(SET.read_text(encoding="utf-8")))
     with_file = _default_view()
-    assert not any("ONESTORE" in i for i in with_file[1] + with_file[2])
+    assert any("ONESTORE" in i for i in with_file[1] + with_file[2])
+    prof = profiles.load_profile("bench45")
+    live = ladder.discover(prof, dirs=[ROOT / "cases/ladder"])["chat/h6_know"]
+    assert [(s["n"], s["level"]) for s in live if s["n"] == 4] == [(4, 2)]
     copy = tmp_path / "ladder"
     shutil.copytree(ROOT / "cases/ladder", copy)
     (copy / "chat/h6_know/set-4.json").unlink()
     monkeypatch.setattr(ladder, "LADDER_DIR", copy)
-    assert _default_view() == with_file
-    prof = profiles.load_profile("bench45")
-    staged = ladder.discover(prof, dirs=[ROOT / "cases/ladder"], staged=True)["chat/h6_know"]
-    assert [(s["n"], s["level"]) for s in staged if s["n"] == 4] == [(4, 2)]
-
+    assert _default_view() != with_file
 
 # ------------------------------------------------------------------ single rules, each broken alone (inn/floats only)
 # every direct rule test runs on the smallest and on the largest items: a rule loosened only for long ones must show

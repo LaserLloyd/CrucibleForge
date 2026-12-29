@@ -1,4 +1,4 @@
-"""SHORTTAPE ("Shortest tape"): the staged "Writes working code" pack, level 2 of work/c1_implied. Determinism, the
+"""SHORTTAPE ("Shortest tape"): the live "Writes working code" pack, level 2 of work/c1_implied. Determinism, the
 stored proven minima (re-proved by search for a sample), witnesses, the score steps, the second checker, the
 no-model players on the release-seed items, the reply limit, and that the pack stays off by default."""
 import hashlib
@@ -608,14 +608,14 @@ def test_no_model_players_stay_low_on_the_release_items(items):
     assert max(means.values()) <= 0.25, {k: round(v, 3) for k, v in means.items() if v}
 
 
-# ------------------------------------------------------------------ the pack: staged, reply limit
+# ------------------------------------------------------------------ the pack: live (2026-12-29), reply limit
 def spec():
     return json.loads(SET.read_text(encoding="utf-8"))
 
 
 def test_set_file():
     s = spec()
-    assert s["status"] == "staged" and s["level"] == 2 and s["points"] == 1.0 and s["budget"] == 128000
+    assert not ladder.is_staged(s) and s["level"] == 2 and s["points"] == 1.0 and s["budget"] == 128000
     assert [(c["generator"]["variant"], c["generator"]["level"]) for c in s["cases"]] == PACK
     assert [c["id"] for c in s["cases"]] == [cid(*k) for k in PACK]
     assert s["context"] == 131072
@@ -715,17 +715,18 @@ def _default_view():
     return found, sorted(cases), sorted(ladder.all_ladder_case_ids(prof)), ladder.case_levels(prof)
 
 
-def test_off_by_default(monkeypatch, tmp_path):
-    """Discovery, the runnable case set and the pack maxima are the same with the set file there and without it."""
+def test_live_by_default(monkeypatch, tmp_path):
+    """Discovery, the runnable case set and the pack maxima include the pack now that it is live (2026-12-29)."""
     monkeypatch.delenv(ladder.STAGED_ENV, raising=False)
-    assert SET.is_file()
+    assert SET.is_file() and not ladder.is_staged(json.loads(SET.read_text(encoding="utf-8")))
     with_file = _default_view()
-    assert not any("SHORTTAPE" in i for i in with_file[1] + with_file[2])
+    assert any("SHORTTAPE" in i for i in with_file[1] + with_file[2])
+    prof = profiles.load_profile("bench45")
+    live = ladder.discover(prof, dirs=[ROOT / "cases/ladder"])["work/c1_implied"]
+    assert [(s["n"], s["level"]) for s in live if s["n"] == 3] == [(3, 2)]
     copy = tmp_path / "ladder"
     shutil.copytree(ROOT / "cases/ladder", copy)
     (copy / "work/c1_implied/set-3.json").unlink()
     monkeypatch.setattr(ladder, "LADDER_DIR", copy)
-    assert _default_view() == with_file
-    prof = profiles.load_profile("bench45")
-    staged = ladder.discover(prof, dirs=[ROOT / "cases/ladder"], staged=True)["work/c1_implied"]
-    assert [(s["n"], s["level"]) for s in staged if s["n"] == 3] == [(3, 2)]
+    assert _default_view() != with_file
+

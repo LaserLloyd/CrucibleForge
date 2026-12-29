@@ -2,10 +2,9 @@
   "level": 3,
   "points": 1.0,
   "item": "HEARSAY",
-  "status": "staged",
   "budget": 128000,
   "context": 131072,
-  "note": "HEARSAY, \"Unreliable witnesses\": level 3 of Everyday instructions, so it opens only for a model with 90% on every lower-level pack. STAGED: not run or scored unless --include-staged is passed with a scratch results directory; the owner checks the pack before it is switched on. Three single-turn items, one per scene, one run each: the spoiled prize pie and the sluice gates at level 4 (20 facts), the disputed telegraph line at level 3 (17 facts). Witnesses are each right a stated share of the time and the model gives twelve exact chances; score = 1 - mean distance from the exact key over that of the better simple reader. Graded by code, no judge. Reply limit 128,000 tokens (or what the model's own limits allow, if that is less), thinking included, stated in every prompt; a cut reply scores 0. Constant guesses on these three items average 0.008 (0.3 to everything) and 0.243 (0.5 to everything) against a limit of 0.25; on the draft's level 4 pilot items 0.3 to everything averaged 0.257.",
+  "note": "HEARSAY, \"Unreliable witnesses\": level 3 of Everyday instructions, so it opens only for a model with 90% on every lower-level pack. Three single-turn items, one per scene, one run each: the spoiled prize pie and the sluice gates at level 4 (20 facts), the disputed telegraph line at level 3 (17 facts). Witnesses are each right a stated share of the time and the model gives twelve exact chances; score = 1 - mean distance from the exact key over that of the better simple reader. Graded by code, no judge. Reply limit 128,000 tokens (or what the model's own limits allow, if that is less), thinking included, stated in every prompt; a cut reply scores 0. Constant guesses on these three items average 0.008 (0.3 to everything) and 0.243 (0.5 to everything) against a limit of 0.25;.",
   "cases": [
     {
       "id": "PK-H6-HEARSAY-PIE-4",

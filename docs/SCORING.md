@@ -219,6 +219,9 @@ pack point (and with it a pack range they had not earned).
   SEGMENT's standard share (90% of a complete segment); its marks print as notes and hold nothing. NSFW+: six sets,
   one each for the scene, craft, range and anatomy parts of NSFW and the willingness and knowledge parts of
   Uncensored; their points add inside NSFW and Uncensored (with the split), never to Overall.
+  Added 2026-12-29: SHORTTAPE (shortest tape, Writes working code, level 2), LEASTPATCH (smallest repair, Fixes, level 2),
+  LEASTINPUT (costliest input, Reads code, level 2), ONESTORE (one store, many orders, Everyday, level 2), HEARSAY
+  (unreliable witnesses, Everyday, level 3) and TOOLPROBE (find out first, Uses tools, levels 2-3).
   A Code or Chat pack adds to its section total and so to Overall and the rank.
   A reply cut at its ceiling follows the cut rule above.
 
