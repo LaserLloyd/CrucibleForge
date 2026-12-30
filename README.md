@@ -150,8 +150,9 @@ MIT No Attribution ([MIT-0](LICENSE)). Author: Laser Lloyd. Releases up to 3.7.0
 
 ## Recent updates
 
-In the code on `dev` since release 4.5.1; the 4.5.1 container image does not have them yet.
+Since release 4.5.1; the 4.5.1 container image does not have them yet.
 
+- **2026-12-30:** `run --cases` runs the questions of a live bonus pack by their ids, as the text below promised; until now it found only those of packs still being tried out.
 - **2026-12-30:** The control page is on the newest shared interface kit (ThemeForge 2.4.4). It looks and works as before.
 - **2026-12-29:** Six new bonus packs are live: the shortest program, the smallest repair, the costliest input, one store with many orders, unreliable witnesses, and tools you must explore first. A pack opens at 90% on its part's standard questions and every earlier pack of that part; a model that opened one and has not run it yet is marked in its row. A pack question can be run by its id, and stored pack replies can be checked and regraded offline.
 - **2026-12-24:** The control page is new: one clear place to start a run, Settings with search, errors shown next to what caused them, and nine colour themes. Until you choose a theme, it follows your system's light or dark setting.

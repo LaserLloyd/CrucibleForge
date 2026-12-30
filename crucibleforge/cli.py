@@ -982,18 +982,18 @@ def _refuse_dead_providers(cfg: dict, entries: list[dict]) -> None:
             raise SystemExit(f"provider {p.name} ({p.base_url}) not reachable — nothing was archived or run")
 
 
-def _staged_named_cases(prof: dict | None, cases: list[dict], only: list[str], smoke: bool) -> list[dict]:
-    """``run --include-staged --cases``: the named questions of staged packs, which the profile's list does not
-    hold, each with its set's limits (ladder.set_cases, as the pack rounds read them). Nothing without the flag."""
+def _pack_named_cases(prof: dict | None, cases: list[dict], only: list[str], smoke: bool) -> list[dict]:
+    """``run --cases``: the named questions of ladder packs that the profile's list does not hold (generated packs), each
+    with its set's limits (ladder.set_cases, as the pack rounds read them). Staged packs only with ``--include-staged``."""
     from . import ladder
     want = set(only) - {c["id"] for c in cases}
-    if not prof or not want or not ladder.include_staged():
+    if not prof or not want:
         return []
     sets = ladder.discover(prof)
     out: list[dict] = []
     for key, seq in sets.items():
         for spec in seq:
-            if spec.get("staged") and want & set(spec["cases"]):
+            if want & set(spec["cases"]):
                 out += [c for c in ladder.set_cases(prof, key, spec["n"], smoke=smoke, sets=sets) if c["id"] in want]
                 want -= set(spec["cases"])
     return out
@@ -1010,7 +1010,7 @@ def cmd_run(args, cfg):
     entries = resolve_models(cfg, args.models)
     only = _parse_list(getattr(args, "cases", None))
     if only:
-        cases = cases + _staged_named_cases(prof, cases, only, getattr(args, "smoke", False))
+        cases = cases + _pack_named_cases(prof, cases, only, getattr(args, "smoke", False))
     if args.categories:
         want = set(_parse_list(args.categories))
         cases = [c for c in cases if c["category"] in want]

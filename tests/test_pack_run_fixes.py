@@ -219,13 +219,14 @@ def test_the_reply_limit_log_says_what_is_sent(caplog):
 
 # ------------------------------------------------------------ review round
 
-def test_an_approved_pack_case_id_behaves_as_before(staged_sets, monkeypatch):
-    approved = {**STAGED_CASE, "id": "ZZ-APPROVED-1"}
+def test_run_takes_a_live_pack_case_id_without_the_flag(staged_sets, monkeypatch):
+    """docs/PACKS.md: "To run one pack's questions by hand, pass its ids". A live generated pack was refused as unknown."""
+    live = {**STAGED_CASE, "id": "ZZ-LIVE-1"}
     (staged_sets / "work" / "reasoning" / "set-2.json").write_text(
-        json.dumps({"cases": [approved], "level": 1}), encoding="utf-8")
-    monkeypatch.setenv(ladder.STAGED_ENV, "1")
-    with pytest.raises(SystemExit, match="unknown case id"):
-        _selected_by_cmd_run(monkeypatch, ["ZZ-APPROVED-1"])
+        json.dumps({"cases": [live], "level": 1, "budget": 4000}), encoding="utf-8")
+    monkeypatch.delenv(ladder.STAGED_ENV, raising=False)
+    cases = _selected_by_cmd_run(monkeypatch, ["ZZ-LIVE-1"])
+    assert [c["id"] for c in cases] == ["ZZ-LIVE-1"]
 
 
 # -- B: what a fresh --results dir may not be

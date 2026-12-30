@@ -21,6 +21,8 @@ stamp moves once, with the bonus fix below (it adds a function to `totals45.py`)
   minimum per job but not the answers that reach it. `$CRUCIBLEFORGE_PACK_WITNESSES` names a folder that has them; only
   `reference()`, `mutants()`, the build tools and some tests need it. The answers can still be computed from what is public
   (the machines and the search programs): this stops copying, not searching.
+- **A live pack's questions run by id.** `run --cases` with the ids of a generated pack answered "unknown case id(s)" once
+  the pack was live; it found them only while the pack was staged.
 - **Console revision for generator families.** A console family can ask for the 4.5.1 console rules with
   `CONSOLE_REV2 = True` and bring its own reader for calls in the middle of a line (`split_calls`); only `toolprobe` does.
   The live tool tasks are read as before.
