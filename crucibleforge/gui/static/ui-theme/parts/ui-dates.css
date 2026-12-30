@@ -1,0 +1,140 @@
+/* GENERATED part ui-dates.css: ThemeForge 2.6.0, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: 34631f84418da1a4 */
+/* ui-dates.css: how ui-dates.js looks (optional part of ThemeForge). Directions: docs/parts/dates.md */
+
+/* ---- The field ------------------------------------------------------------------ */
+.ui-date { position: relative; display: flex; align-items: center; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.ui-date[data-ui-fit] { display: inline-flex; width: auto; }
+:where(.ui-setting__control) > .ui-date { flex: 1 1 10rem; }
+.ui-date__native { position: absolute; width: 3rem; height: var(--control-h-md); min-width: 0; margin: 0; opacity: 0; pointer-events: none; }
+.ui-date__native:focus + .ui-date > .ui-date__text { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+.ui-date__text { font-variant-numeric: tabular-nums; }
+.ui-date > .ui-date__text { padding-inline-end: 38px; }
+.ui-date:has(> .ui-date__clear:not([hidden])) > .ui-date__text { padding-inline-end: 64px; }
+.ui-date__open, .ui-date__clear { position: absolute; inset-block-start: 50%; translate: 0 -50%; }
+.ui-date__open { inset-inline-end: 4px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); cursor: pointer; --ui-icon-size: 1.15em; }
+.ui-date__open:hover { background: var(--surface-3); color: var(--text-primary); }
+.ui-date__open:disabled { background: transparent; color: var(--text-disabled); cursor: not-allowed; }
+.ui-date__clear { inset-inline-end: 36px; }
+.ui-date__clear[hidden] { display: none; }
+
+/* Two in one: a box drawn like a field around two that have no edge. */
+.ui-date--two { min-height: var(--control-h-md); padding-inline: 2px 38px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-input); transition: border-color var(--dur-fast) var(--ease-standard); }
+.ui-date--two:has(> .ui-date__clear:not([hidden])) { padding-inline-end: 64px; }
+.ui-date--two:hover { border-color: var(--text-tertiary); }
+.ui-date--two:focus-within { border-color: var(--focus-ring); }
+.ui-date--two:has(> .ui-date__text:focus-visible) { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+.ui-date--two[data-ui-wrong] { border-color: var(--danger); background: var(--danger-subtle); }
+.ui-date--two[data-ui-off] { border-style: dashed; border-color: var(--text-disabled); background: transparent; }
+.ui-date--two > .ui-date__text, .ui-date--two > .ui-date__text:is(:focus, :hover, :disabled, [aria-invalid]) { flex: 1 1 5rem; height: calc(var(--control-h-md) - 2px); padding-inline: 10px; border: 0; background: transparent; outline: 0; box-shadow: none; }
+.ui-date__dash { flex: none; color: var(--text-tertiary); }
+
+/* ---- The panel -------------------------------------------------------------------- */
+.ui-date__panel.ui-popover { max-width: calc(100vw - 16px); padding: 0; }
+.ui-date__body { display: flex; justify-content: center; min-height: 0; padding: var(--space-3); gap: var(--space-3); }
+.ui-date__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px var(--space-2); border-block-start: 1px solid var(--divider); }
+.ui-date__room { flex: 1 1 auto; }
+.ui-date__quick { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding-inline-end: var(--space-3); border-inline-end: 1px solid var(--divider); }
+.ui-date__quick > .ui-btn { justify-content: flex-start; }
+.ui-date__panel.ui-dialog--sheet { padding-inline: 0; padding-block-end: max(var(--space-2), env(safe-area-inset-bottom)); }
+.ui-date__panel.ui-dialog--sheet > .ui-dialog__handle { width: 100%; margin-inline: 0; }
+.ui-date__panel.ui-dialog--sheet > .ui-dialog__header { padding-inline: var(--space-5); }
+.ui-date__panel.ui-dialog--sheet .ui-date__body { flex-direction: column; align-items: center; padding-block-start: 0; }
+.ui-date__panel.ui-dialog--sheet .ui-date__quick { flex-direction: row; max-width: 100%; padding: 0 0 var(--space-2); border: 0; overflow-x: auto; scrollbar-width: none; }
+.ui-date__panel.ui-dialog--sheet .ui-date__quick > .ui-btn { flex: none; border: 1px solid var(--border); }
+.ui-date__panel.ui-dialog--sheet .ui-date__foot { padding: var(--space-2) var(--space-4); }
+@media (pointer: coarse) { .ui-date__foot > .ui-btn, .ui-date__quick > .ui-btn { min-height: 44px; } }
+
+/* ---- The calendar ------------------------------------------------------------------- */
+.ui-cal { --ui-cal-cell: 36px; display: flex; gap: var(--space-5); width: max-content; max-width: 100%; touch-action: pan-y; user-select: none; }
+.ui-cal__head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-block-end: var(--space-1); }
+.ui-cal__step { flex: none; width: var(--ui-cal-cell); height: var(--ui-cal-cell); padding: 0; }
+.ui-cal__title { font-weight: var(--fw-semibold); font-size: var(--fs-control); }
+.ui-cal__title > .ui-icon { --ui-icon-size: 1em; color: var(--text-tertiary); }
+.ui-cal__grid { border-collapse: separate; border-spacing: 0 2px; margin: 0; font-size: var(--fs-control); font-variant-numeric: tabular-nums; }
+.ui-cal__grid :is(th, td) { padding: 0; border: 0; background: none; text-align: center; }
+.ui-cal__grid thead th { height: 28px; color: var(--text-tertiary); font-size: var(--fs-xs); font-weight: var(--fw-medium); letter-spacing: 0; text-transform: none; }
+.ui-cal__grid .ui-cal__week { min-width: 28px; padding-inline-end: 4px; color: var(--text-tertiary); font-size: var(--fs-xs); font-weight: var(--fw-regular); }
+.ui-cal__cell { position: relative; display: grid; place-items: center; width: var(--ui-cal-cell); height: var(--ui-cal-cell); padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+.ui-cal__cell:hover { background: var(--surface-3); }
+.ui-cal__cell[data-ui-dim] { color: var(--text-tertiary); }
+.ui-cal__cell[aria-current="date"] { box-shadow: inset 0 0 0 1px var(--selected); font-weight: var(--fw-semibold); }
+.ui-cal__cell:is([data-ui-in], [data-ui-week]) { border-radius: 0; background: var(--accent-subtle); }
+td:first-of-type > .ui-cal__cell:is([data-ui-in], [data-ui-week]) { border-start-start-radius: var(--radius-pill); border-end-start-radius: var(--radius-pill); }
+td:last-child > .ui-cal__cell:is([data-ui-in], [data-ui-week]) { border-start-end-radius: var(--radius-pill); border-end-end-radius: var(--radius-pill); }
+.ui-cal__cell:is([data-ui-start], [data-ui-end]) { background: var(--selected); color: var(--on-selected); font-weight: var(--fw-semibold); }
+.ui-cal__cell[data-ui-start][data-ui-in] { border-start-start-radius: var(--radius-pill); border-end-start-radius: var(--radius-pill); }
+.ui-cal__cell[data-ui-end][data-ui-in] { border-start-end-radius: var(--radius-pill); border-end-end-radius: var(--radius-pill); }
+.ui-cal__cell[aria-disabled="true"] { background: transparent; color: var(--text-disabled); text-decoration: line-through; cursor: not-allowed; }
+.ui-cal__cell:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; z-index: 1; }
+.ui-cal__mark { position: absolute; inset-block-end: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--selected); }
+.ui-cal__mark[data-ui-tone="success"] { background: var(--success); }
+.ui-cal__mark[data-ui-tone="warning"] { background: var(--warning); }
+.ui-cal__mark[data-ui-tone="danger"] { background: var(--danger); }
+.ui-cal__mark[data-ui-tone="info"] { background: var(--info); }
+.ui-cal__cell:is([data-ui-start], [data-ui-end]) > .ui-cal__mark { background: var(--on-selected); }
+.ui-cal__grid--wide .ui-cal__cell { width: calc(var(--ui-cal-cell) * 7 / 3 - 4px); height: calc(var(--ui-cal-cell) * 1.45); margin-inline: 2px; border-radius: var(--radius-control); }
+@media (pointer: coarse) { .ui-cal { --ui-cal-cell: min(44px, (100vw - 110px) / 7); } }
+
+/* ---- The time -------------------------------------------------------------------------- */
+.ui-clock { display: flex; gap: 4px; height: 268px; }
+.ui-cal + .ui-clock { height: auto; max-height: 290px; padding-inline-start: var(--space-3); border-inline-start: 1px solid var(--divider); }
+.ui-clock__list { position: relative; flex: 1 1 auto; min-width: 56px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.ui-clock__row { display: grid; place-items: center; min-height: 34px; padding-inline: 10px; border-radius: var(--radius-control); color: var(--text-primary); font-size: var(--fs-control); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.ui-clock__row:hover { background: var(--surface-3); }
+.ui-clock__row[aria-selected="true"] { background: var(--selected); color: var(--on-selected); font-weight: var(--fw-semibold); }
+.ui-clock__row[aria-disabled="true"] { background: transparent; color: var(--text-disabled); cursor: not-allowed; }
+.ui-clock__row:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -2px; }
+.ui-dialog--sheet .ui-clock { width: 100%; height: 308px; }
+.ui-dialog--sheet .ui-cal + .ui-clock { height: 140px; padding: var(--space-2) 0 0; border-inline-start: 0; border-block-start: 1px solid var(--divider); }
+@media (pointer: coarse) { .ui-clock__row { min-height: 44px; } }
+
+/* ---- The hours of a week ------------------------------------------------------------------ */
+.ui-week { --ui-hour: 24px; min-width: 0; }
+.ui-week__quick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-end: var(--space-3); }
+.ui-week__span { display: inline-flex; align-items: center; gap: 6px; }
+.ui-week__span .ui-date { width: 7.5rem; }
+.ui-week__grid { display: grid; grid-template-columns: max-content repeat(7, minmax(0, 1fr)); user-select: none; -webkit-touch-callout: none; margin-block-end: var(--space-3); }
+.ui-week__head { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 32px; padding: 2px; border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+button.ui-week__head { border-radius: var(--radius-control); cursor: pointer; }
+button.ui-week__head:hover { background: var(--surface-3); color: var(--text-primary); }
+.ui-week__head > .ui-icon { --ui-icon-size: 1.1em; flex: none; color: var(--text-tertiary); }
+.ui-week__axis { position: relative; min-width: 2.4rem; padding-inline-end: 6px; color: var(--text-tertiary); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+.ui-week__axis > span { position: absolute; inset-inline-end: 6px; translate: 0 -50%; white-space: nowrap; }
+.ui-week__axis > span:nth-child(even) { display: none; }
+.ui-week__day { position: relative; height: calc(var(--ui-hours) * var(--ui-hour)); margin-block-end: var(--space-2); border-inline-start: 1px solid var(--border); background: repeating-linear-gradient(to bottom, var(--divider) 0 1px, transparent 1px calc(var(--ui-hour) * 2)); box-shadow: inset 0 -1px 0 var(--border); cursor: cell; touch-action: pan-y; }
+.ui-week__day:last-child { border-inline-end: 1px solid var(--border); }
+.ui-week__block { position: absolute; inset-inline: 2px; box-sizing: border-box; display: flex; align-items: flex-start; justify-content: center; min-width: 0; padding: 4px 2px; border: 1px solid var(--selected); border-radius: min(var(--radius-control), 8px); background: color-mix(in srgb, var(--selected) 24%, var(--surface-2)); color: var(--text-primary); font: inherit; font-size: var(--fs-micro); line-height: 1.3; overflow: hidden; cursor: grab; touch-action: pan-y; }
+div.ui-week__block, .ui-week:not(:has(button)) .ui-week__day { cursor: default; }
+.ui-week__block[data-ui-ghost] { background: color-mix(in srgb, var(--selected) 42%, var(--surface-2)); box-shadow: var(--shadow-2); }
+.ui-week__block:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; z-index: 1; }
+.ui-week__time { display: flex; flex-direction: column; align-items: center; min-width: 0; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.ui-week__block[data-ui-small] { padding-block: 0; align-items: center; }
+.ui-week__block[data-ui-small] .ui-week__time > :last-child { display: none; }
+.ui-week__grip { position: absolute; inset-inline: 0; height: 8px; cursor: ns-resize; touch-action: none; }
+.ui-week__grip[data-edge="from"] { inset-block-start: 0; }
+.ui-week__grip[data-edge="to"] { inset-block-end: 0; }
+.ui-week__block:is(:hover, :focus) > .ui-week__grip::after { content: ""; position: absolute; inset-inline: 30%; inset-block-start: 3px; height: 2px; border-radius: var(--radius-pill); background: var(--selected); }
+@media (pointer: coarse) { .ui-week { --ui-hour: 28px; } .ui-week__block:focus > .ui-week__grip { height: 16px; } .ui-week__block:focus > .ui-week__grip::after { height: 4px; } }
+.ui-week[data-ui-busy="move"] * { cursor: grabbing; }
+.ui-week:is([data-ui-busy="from"], [data-ui-busy="to"]) * { cursor: ns-resize; }
+.ui-week__at { position: absolute; inset-inline: 0; pointer-events: none; }
+.ui-week__text { margin: 0; color: var(--text-secondary); font-size: var(--fs-control); }
+.ui-week__edit { display: flex; flex-direction: column; gap: var(--space-3); width: 280px; max-width: 100%; }
+.ui-dialog--sheet .ui-week__edit { width: auto; }
+.ui-dialog--sheet .ui-week__edit > strong { display: none; }
+.ui-week__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.ui-week__more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+@media (max-width: 520px) { .ui-week__head { flex-direction: column; } .ui-week__half { display: none; } }
+
+@media (forced-colors: active) {
+  .ui-cal__cell:is([data-ui-start], [data-ui-end]), .ui-clock__row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .ui-cal__cell[aria-current="date"] { border: 1px solid CanvasText; }
+  .ui-cal__cell[data-ui-in] { border-block: 2px solid Highlight; }
+  .ui-week__block { border: 2px solid Highlight; }
+  .ui-cal__mark { background: Highlight; }
+}
+
+:root { --ui-file-dates: "2.6.0"; }

@@ -152,6 +152,7 @@ MIT No Attribution ([MIT-0](LICENSE)). Author: Laser Lloyd. Releases up to 3.7.0
 
 Since release 4.5.1; the 4.5.1 container image does not have them yet.
 
+- **2026-12-31:** On the control page, Results, Answers is now one table of every model's answers: search, filter by model, part, level or result, sort by any of most columns, open a row to read it, and save what shows as CSV. On a phone each answer is a card. The list no longer stops at the first 500 answers.
 - **2026-12-30:** `run --cases` runs the questions of a live bonus pack by their ids, as the text below promised; until now it found only those of packs still being tried out.
 - **2026-12-30:** The control page is on the newest shared interface kit (ThemeForge 2.5.0). It looks and works as before.
 - **2026-12-29:** Six new bonus packs are live: the shortest program, the smallest repair, the costliest input, one store with many orders, unreliable witnesses, and tools you must explore first. A pack opens at 90% on its part's standard questions and every earlier pack of that part; a model that opened one and has not run it yet is marked in its row. A pack question can be run by its id, and stored pack replies can be checked and regraded offline.

@@ -164,6 +164,7 @@ input[type=checkbox]:not(.ui-switch), input[type=radio] { width: 18px; height: 1
 .item__body h3 { font-size: .8125rem; font-weight: 500; color: var(--text-secondary); margin: 10px 0 4px; }
 .item__body pre { margin: 0; max-height: 340px; overflow: auto; padding: 10px 12px; border-radius: var(--radius-control); background: var(--surface-sunken); border: 1px solid var(--border); font: .8125rem/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .item__body details summary { cursor: pointer; color: var(--text-secondary); font-size: .8125rem; min-height: 32px; }
+.ui-tables__more .item__body { padding: 0 0 8px; border: 0; text-align: start; }
 
 /* ------------------------------------------------------------ settings */
 .settings { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 32px; align-items: start; }
@@ -189,7 +190,8 @@ input[type=checkbox]:not(.ui-switch), input[type=radio] { width: 18px; height: 1
 .saved { color: var(--success-text); font-size: .8125rem; }
 
 /* ------------------------------------------------------------- dialogs */
-.ui-dialog { width: min(600px, calc(100vw - 32px)); max-height: min(860px, calc(100dvh - 48px)); padding: 0; overflow: auto; }
+/* the page's own two dialogs only: the table's sheets on a phone keep the shared width and padding */
+.ui-dialog:where(#dlg, #ask) { width: min(600px, calc(100vw - 32px)); max-height: min(860px, calc(100dvh - 48px)); padding: 0; overflow: auto; }
 .ui-dialog.small { width: min(440px, calc(100vw - 32px)); }
 @media (max-width: 599px) { dialog.ui-dialog.small { width: 100%; max-width: 100%; } }   /* a bottom sheet there, as wide as the screen */
 dialog[open], dialog form { display: flex; flex-direction: column; } dialog#dlg { overflow: hidden; } dialog form { min-height: 0; flex: 1; }
@@ -218,6 +220,7 @@ dialog[open], dialog form { display: flex; flex-direction: column; } dialog#dlg 
 .found p { padding: 8px 12px; }
 
 .toast { position: fixed; z-index: var(--z-toast); right: 24px; bottom: 24px; }
+#drill { --ui-tables-top: 56px; }                                   /* the table's head stays under the page's own bar */
 
 /* --------------------------------------------------------------- phone */
 @media (max-width: 900px) {
@@ -233,6 +236,7 @@ dialog[open], dialog form { display: flex; flex-direction: column; } dialog#dlg 
 }
 @media (max-width: 720px) {
   .top { height: 52px; padding-inline: 16px; }
+  #drill { --ui-tables-top: 52px; }
   .nav { position: fixed; inset: auto 0 0; z-index: var(--z-nav); justify-content: space-around; gap: 0; padding: 4px 4px max(4px, env(safe-area-inset-bottom)); background: var(--surface-2); border-top: 1px solid var(--border); }
   .nav a { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 52px; padding: 0; font-size: .75rem; }
   .nav a svg { display: block; }

@@ -1,0 +1,155 @@
+/* GENERATED part ui-tables.css: ThemeForge 2.6.0, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: efcaab9ab67f8a67 */
+/* ui-tables.css: how ui-tables.js looks (optional part of ThemeForge). Directions: docs/parts/tables.md */
+
+.ui-tables { position: relative; min-width: 0; }
+.ui-tables__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-end: var(--space-2); }
+.ui-tables__search { flex: 0 1 280px; min-width: 140px; }
+.ui-tables__room { flex: 1 1 0; }
+.ui-tables__count { color: var(--text-tertiary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ui-tables__chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-end: var(--space-2); }
+.ui-tables__chips[hidden], .ui-tables__bar[hidden] { display: none; }
+.ui-tables__chip { max-width: 100%; padding-inline-start: 2px; }
+.ui-tables__edit { min-width: 0; min-height: 24px; padding: 0 0 0 10px; padding-inline: 10px 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-primary); font: inherit; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ui-tables__edit > b { color: var(--text-secondary); font-weight: var(--fw-medium); }
+
+/* ---- The frame, and what stays in sight ---- */
+.ui-tables__wrap { overflow: auto; overscroll-behavior-x: contain; }
+/* As long as it fits, nothing cuts it off: then the head sticks to the window (--ui-tables-top: below the app's own bar). */
+.ui-tables[data-ui-fits] > .ui-tables__wrap { overflow: visible; }
+.ui-tables__table { border-collapse: separate; border-spacing: 0; }
+.ui-tables__table[data-ui-fixed] { table-layout: fixed; }
+.ui-tables__table[data-ui-fixed] :is(th, td) { overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
+.ui-tables__table[data-ui-fixed] td[data-ui-editing], .ui-tables__table[data-ui-fixed] td[data-ui-wrong] { overflow: visible; }
+.ui-tables__table > tbody > tr > td { vertical-align: middle; }
+.ui-tables__table > tbody > tr > .ui-tables__line { white-space: nowrap; }
+.ui-tables__table td > .ui-switch { display: block; }
+.ui-tables__table th.num { font-family: var(--font-sans); }
+.ui-tables__table > thead th { position: relative; background: var(--surface-2); box-shadow: inset 0 -1px 0 var(--border); }
+.ui-tables__wrap > .ui-tables__table > thead tr:first-child th { border-start-start-radius: 0; }
+.ui-tables[data-ui-sticky~="head"] .ui-tables__table > thead th { position: sticky; inset-block-start: 0; z-index: 3; }
+.ui-tables[data-ui-fits][data-ui-sticky~="head"] .ui-tables__table > thead th { inset-block-start: var(--ui-tables-top, 0px); }
+.ui-tables__table > tbody > tr:first-child > td { border-block-start: 0; }
+.ui-tables[data-ui-sticky~="first"] :is(.ui-tables__own, .ui-tables__first) { position: sticky; inset-inline-start: 0; z-index: 2; background: var(--surface-2); }
+.ui-tables[data-ui-sticky~="first"] .ui-tables__first { inset-inline-start: var(--ui-own, 0px); box-shadow: inset -1px 0 0 var(--border); }
+.ui-tables[data-ui-sticky~="first"] .ui-tables__first:dir(rtl) { box-shadow: inset 1px 0 0 var(--border); }
+.ui-tables[data-ui-sticky~="first"] thead :is(.ui-tables__own, .ui-tables__first) { z-index: 4; }
+.ui-tables[data-ui-sticky~="first"] thead .ui-tables__first { box-shadow: inset -1px -1px 0 var(--border); }
+.ui-tables[data-ui-sticky~="first"] thead .ui-tables__first:dir(rtl) { box-shadow: inset 1px -1px 0 var(--border); }
+/* What lies over other columns may not be seen through: the tint goes on top of the ground. */
+.ui-tables[data-ui-sticky~="first"]:not([data-ui-cards]) tbody > tr:hover > :is(.ui-tables__own, .ui-tables__first) { background: var(--surface-3); }
+.ui-tables[data-ui-sticky~="first"] tbody > tr[aria-selected="true"] > :is(.ui-tables__own, .ui-tables__first) { background: linear-gradient(var(--accent-subtle), var(--accent-subtle)), var(--surface-2); }
+.ui-tables__own[data-own="more"] + .ui-tables__own[data-own="pick"] { inset-inline-start: 44px; }
+
+/* ---- Heads ---- */
+.ui-tables__head { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ui-tables__head > .ui-table__sort { min-width: 0; }
+.ui-tables__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-tables__mark { flex: none; display: inline-flex; align-items: center; }
+.ui-tables__mark > small { font-size: .85em; }
+.ui-tables th[aria-sort="none"] .ui-tables__mark { opacity: .55; }
+.ui-tables__menu { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-block: -4px; margin-inline-start: auto; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-tertiary); cursor: pointer; --ui-icon-size: 1.15em; }
+.ui-tables__menu:hover, .ui-tables__menu[aria-expanded="true"] { background: var(--surface-3); color: var(--text-primary); }
+@media (hover: hover) { .ui-tables th:not(:hover, :focus-within) .ui-tables__menu { opacity: 0; } }
+.ui-tables th.num .ui-tables__head { justify-content: flex-end; }
+.ui-tables th.num .ui-table__sort { width: auto; }
+.ui-tables th.num .ui-tables__menu { margin-inline: 0 -8px; }
+.ui-tables__grip { position: absolute; inset-block: 0; inset-inline-end: 0; width: 9px; cursor: col-resize; touch-action: none; }
+.ui-tables__grip::after { content: ""; position: absolute; inset-block: 25%; inset-inline-end: 0; width: 1px; background: var(--border); }
+.ui-tables__grip:hover::after, .ui-tables[data-ui-pull] .ui-tables__grip:active::after { inset-block: 0; width: 3px; background: var(--selected); }
+@media (pointer: coarse) { .ui-tables__grip { width: 16px; } .ui-tables__menu { width: 32px; height: 32px; } }
+.ui-tables[data-ui-pull] { cursor: col-resize; user-select: none; }
+.ui-tables th[data-ui-held] { opacity: .5; }
+.ui-tables__marker { position: fixed; z-index: var(--z-popover); width: 3px; border-radius: var(--radius-pill); background: var(--selected); pointer-events: none; }
+
+/* ---- Rows ---- */
+.ui-tables [data-density="compact"] :is(th, td) { padding: 5px 10px; }
+.ui-tables [data-density="spacious"] :is(th, td) { padding: 17px 18px; }
+[data-density="compact"] .ui-tables :not([data-density]) > .ui-tables__table :is(th, td) { padding: 6px 12px; }
+.ui-tables .ui-tables__own { width: 44px; padding-inline: 10px 0; }
+.ui-tables__tick { display: grid; place-items: center; width: 24px; height: 24px; margin-block: -2px; cursor: pointer; }
+.ui-tables__tick > .ui-checkbox { margin: 0; }
+.ui-tables__open { display: grid; place-items: center; width: 24px; height: 24px; margin-block: -2px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.ui-tables__open:hover { background: var(--surface-4); color: var(--text-primary); }
+:is(.ui-tables__open, .ui-tables__fold) > .ui-icon { transition: rotate var(--dur-fast) var(--ease-standard); }
+:is(.ui-tables__open, .ui-tables__fold)[aria-expanded="true"] > .ui-icon { rotate: 90deg; }
+:is(.ui-tables__open, .ui-tables__fold)[aria-expanded="true"]:dir(rtl) > .ui-icon { rotate: -90deg; }
+.ui-tables__table tr[data-ui-open] { cursor: pointer; }
+.ui-tables__table > tbody > tr:focus-visible, .ui-tables__table td:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-ring-width)); }
+.ui-tables__table > tbody > .ui-tables__more > td { padding-inline-start: calc(var(--ui-own, 0px) + 16px); background: var(--surface-1); }
+.ui-tables__table > tbody > .ui-tables__gap > td { padding: 0; border: 0; background: none; }
+.ui-tables__table > tbody > .ui-tables__gap:hover > td { background: none; }
+.ui-tables__blank .ui-skeleton { min-width: 32px; width: 70%; margin-block: 5px; }
+.ui-tables__notice > td { padding: var(--space-4); }
+.ui-tables__notice .ui-empty { border: 0; }
+.ui-table--hover > tbody > .ui-tables__notice:hover > td { background: none; }
+.ui-tables__table > tbody > .ui-tables__group > th { padding-block: 4px; background: var(--surface-1); border-block-start: 1px solid var(--divider); letter-spacing: 0; text-transform: none; }
+.ui-tables__fold { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--fs-control); text-align: start; cursor: pointer; }
+.ui-tables__fold > small { color: var(--text-tertiary); font-size: var(--fs-xs); font-weight: var(--fw-regular); }
+.ui-tables__sums { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.ui-tables__table > tfoot > .ui-tables__total > * { padding: 10px 16px; border-block-start: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font-size: var(--fs-control); font-weight: var(--fw-semibold); letter-spacing: 0; text-align: start; text-transform: none; }
+.ui-tables__table > tfoot > .ui-tables__total > .num { overflow: visible; text-align: end; white-space: nowrap; }
+.ui-tables:not([data-ui-fits]) .ui-tables__table > tfoot > .ui-tables__total > * { position: sticky; inset-block-end: 0; z-index: 2; }
+
+/* ---- The bar for the rows that are chosen ---- */
+.ui-tables__bar { position: sticky; inset-block-end: var(--space-3); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); width: fit-content; max-width: calc(100% - var(--space-4)); margin: var(--space-3) auto 0; padding: 8px 8px 8px 16px; padding-inline: 16px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-container); background: var(--surface-overlay); color: var(--text-primary); box-shadow: var(--shadow-3); font-size: var(--fs-control); }
+
+/* ---- Changing a cell ---- */
+.ui-tables__table td[data-ui-edit] { cursor: cell; }
+.ui-tables__table td[data-ui-edit]:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.ui-tables__table td[data-ui-editing] { position: relative; z-index: 2; padding-block: 2px; padding-inline: 4px; box-shadow: none; vertical-align: middle; }
+.ui-tables__editor { display: block; }
+.ui-tables__editor :is(.ui-input, .ui-select) { height: max(30px, calc(var(--control-h-sm) + 2px)); padding-inline-start: 11px; }
+.ui-tables__editor .ui-date__open { height: 28px; }
+.ui-tables__table td.num .ui-tables__editor .ui-input { text-align: end; font-family: var(--font-mono); }
+.ui-tables__table td[aria-busy="true"] { opacity: .6; }
+.ui-tables__table td[data-ui-wrong] { position: relative; box-shadow: inset 0 0 0 1px var(--danger); }
+.ui-tables__why { position: absolute; inset-block-start: 100%; inset-inline-start: 4px; z-index: 6; width: max-content; max-width: 280px; padding: 4px 10px; border: 1px solid var(--danger-border); border-radius: var(--radius-control); background: var(--surface-overlay); box-shadow: var(--shadow-2); font-family: var(--font-sans); text-align: start; white-space: normal; }
+
+/* ---- The box a filter is made in ---- */
+.ui-tables__panel.ui-popover { padding: var(--space-3); min-width: 240px; }
+.ui-tables__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); max-width: 280px; }
+.ui-tables__days { width: 300px; max-width: 100%; }
+.ui-tables__choices { display: flex; flex-direction: column; gap: var(--space-2); }
+.ui-tables__list { max-height: 280px; overflow: auto; }
+.ui-tables__choice { display: flex; width: 100%; min-height: 34px; }
+.ui-tables__choice[hidden] { display: none; }
+.ui-tables__choice > small { margin-inline-start: auto; padding-inline-start: var(--space-4); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.ui-dialog--sheet .ui-tables__days { width: 100%; }
+.ui-dialog--sheet .ui-tables__pair { max-width: none; }
+@media (pointer: coarse) { .ui-tables__choice { min-height: 44px; } }
+
+/* ---- On a phone, where the app asked for it: a card for each row ---- */
+.ui-tables[data-ui-cards] .ui-tables__table, .ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) { display: block; min-width: 0 !important; }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(thead, colgroup) { display: none; }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) > tr:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); padding: 12px 14px; border-block-start: 1px solid var(--divider); }
+.ui-tables[data-ui-cards] .ui-tables__table > tbody > tr:first-child { border-block-start: 0; }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) > tr > :is(td, th) { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); width: auto; padding: 4px 0; border: 0; background: none; box-shadow: none; text-align: end; }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) > tr > :is(td, th)[hidden] { display: none; }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) > tr > td[data-label]::before { content: attr(data-label); flex: none; color: var(--text-tertiary); font: var(--fw-medium) var(--fs-xs) var(--font-sans); }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) > tr > .ui-tables__own { grid-column: auto; align-self: center; }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) > tr > .ui-tables__first { font-size: var(--fs-base); font-weight: var(--fw-semibold); text-align: start; }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) > tr > .ui-tables__own ~ .ui-tables__first { grid-column: 2 / -1; }
+.ui-tables[data-ui-cards] .ui-tables__own[data-own="more"] + .ui-tables__own[data-own="pick"] ~ .ui-tables__first { grid-column: 3 / -1; }
+.ui-tables[data-ui-cards] .ui-tables__table > tbody > tr:has(> .ui-tables__own + .ui-tables__own) { grid-template-columns: auto auto minmax(0, 1fr); }
+.ui-tables[data-ui-cards] .ui-tables__table > :is(tbody, tfoot) > tr > .ui-tables__first::before { display: none; }
+.ui-tables[data-ui-cards] .ui-tables__table > tbody > tr[aria-selected="true"] { background: var(--accent-subtle); }
+.ui-tables[data-ui-cards] .ui-tables__table > tbody > .ui-tables__gap { display: block; padding: 0; border: 0; }
+.ui-tables[data-ui-cards] .ui-tables__table > tbody > .ui-tables__gap > td { display: block; padding: 0; }
+.ui-tables[data-ui-cards] .ui-tables__table > tbody > :is(.ui-tables__more, .ui-tables__notice) > td { display: block; text-align: start; }
+.ui-tables[data-ui-cards] .ui-tables__table > tbody > tr > td:has(> .ui-switch) { align-items: center; }
+.ui-tables[data-ui-cards] .ui-tables__table > tbody > tr > td:empty:not([data-ui-edit]) { display: none; }
+.ui-tables[data-ui-cards] .ui-tables__search { flex: 1 1 100%; }
+/* Cards scroll with the page; only where there are too many to draw does the height of the app stay. */
+.ui-tables[data-ui-cards]:not([data-ui-many]) > .ui-tables__wrap { max-height: none !important; overflow: clip; }
+.ui-tables[data-ui-cards] .ui-tables__editor { flex: 1 1 auto; }
+
+@media print { .ui-tables__top, .ui-tables__bar, .ui-tables__menu, .ui-tables__grip { display: none; } .ui-tables__wrap { max-height: none !important; overflow: visible; } }
+@media (forced-colors: active) {
+  .ui-tables__marker { background: Highlight; }
+  .ui-tables__table tr[aria-selected="true"] > td { outline: 1px solid Highlight; outline-offset: -1px; }
+}
+
+:root { --ui-file-tables: "2.6.0"; }

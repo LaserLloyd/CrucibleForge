@@ -10,7 +10,7 @@ Endpoints (JSON unless noted):
   GET  /api/report            report.md (+ rendered html)
   GET  /api/report.json       report.json
   GET  /api/pairwise          pairwise.md
-  GET  /api/rows?model=L[&case=ID][&failed=1]   transcript rows (drill-down)
+  GET  /api/rows?model=L[&case=ID][&failed=1][&slim=1]   transcript rows; slim: every row, without the long texts
   GET  /api/cases[?categories=a,b][&quick=1]    the questions; quick lists generated ones without building them
   POST /api/run               {models, categories, difficulty, smoke, fresh, samples,
                                judge, then_judge, then_report}
@@ -412,9 +412,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, body, "text/html; charset=utf-8")
         if path.startswith("/static/"):
             name = os.path.basename(path)  # no traversal
-            shared = path == "/static/ui-theme/" + name          # the copy of ThemeForge; its records are not served
-            f = (STATIC_DIR / "ui-theme" if shared else STATIC_DIR) / name
-            if not f.is_file() or (shared and f.suffix not in (".js", ".css")):
+            # the copy of ThemeForge, its optional parts one folder deeper; its records are not served
+            folder = next((d for d in ("ui-theme", "ui-theme/parts") if path == f"/static/{d}/{name}"), None)
+            shared = folder is not None
+            f = (STATIC_DIR / folder if shared else STATIC_DIR) / name
+            if not f.is_file() or (shared and f.suffix not in (".js", ".css", ".svg")):
                 return self._err(404, "not found")
             ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
             return self._send(200, f.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text") or "javascript" in ctype else ""))
@@ -498,13 +500,14 @@ class Handler(BaseHTTPRequestHandler):
                         or (r.get("judge") or {}).get("refused")]
             rows.sort(key=lambda r: (r.get("category", ""), r.get("case_id", ""),
                                      r.get("repeat", 0), r.get("turn") or 0))
-            slim = []
-            for r in rows[:500]:
-                slim.append({k: r.get(k) for k in (
-                    "case_id", "category", "difficulty", "repeat", "turn", "grade",
-                    "grade_detail", "prompt", "response", "reasoning", "tool_calls",
-                    "finish_reason", "truncated", "metrics", "judge", "cost_usd",
-                    "system", "skipped")})
+            keys = ("bench_run_id", "case_id", "category", "difficulty", "repeat", "turn", "grade", "grade_detail",
+                    "finish_reason", "truncated", "metrics", "judge", "cost_usd", "skipped")
+            if q.get("slim", ["0"])[0] == "1":
+                # the page's table holds every answer; it asks for one question's texts when a row is opened
+                slim = [{**{k: r.get(k) for k in keys}, "prompt": (r.get("prompt") or "")[:400]} for r in rows]
+            else:
+                slim = [{k: r.get(k) for k in keys + ("prompt", "response", "reasoning", "tool_calls", "system")}
+                        for r in rows[:500]]
             return self._json({"model": label, "n": len(rows), "rows": slim})
         if path == "/api/cases":
             cats = q.get("categories", [None])[0]

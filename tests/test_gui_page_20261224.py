@@ -143,6 +143,19 @@ def test_a_judge_sent_with_the_form_s_fields_only_keeps_the_rest(gui):
         {"provider": "rig", "model_id": "pub/new"}]
 
 
+def test_the_table_of_answers_gets_every_row_without_the_long_texts(gui, monkeypatch):
+    """The page filters and sorts what it holds, so a list that stops at 500 would answer wrongly."""
+    from crucibleforge import config
+    rows = [{"bench_run_id": "r", "case_id": f"c{i:03}", "category": "math", "grade": "pass", "prompt": "p" * 900,
+             "response": "long answer"} for i in range(620)]
+    monkeypatch.setattr(config, "load_transcripts", lambda label: list(rows))
+    out = gui.req("GET", "/api/rows?model=alpha&slim=1")[2]
+    assert out["n"] == len(out["rows"]) == 620
+    assert "response" not in out["rows"][0] and len(out["rows"][0]["prompt"]) == 400
+    one = gui.req("GET", "/api/rows?model=alpha&case=c007")[2]["rows"]
+    assert [(r["case_id"], r["response"], r["bench_run_id"]) for r in one] == [("c007", "long answer", "r")]
+
+
 def test_every_test_names_the_judge_a_run_of_it_uses(gui):
     listed = {p["name"]: p["judge"] for p in gui.req("GET", "/api/state")[2]["profiles"]}
     for name in ("bench45", "bench"):
@@ -171,7 +184,7 @@ def test_a_job_says_whether_it_was_stopped(gui, monkeypatch):
     assert job["stopped"] is True and job["running"] is False and job["error"] is None
 
 
-@pytest.mark.parametrize("path", ["/", "/static/app.js", "/static/style.css", "/static/ui-theme/ui-theme.js", "/static/ui-theme/ui-theme.css"])
+@pytest.mark.parametrize("path", ["/", "/static/app.js", "/static/style.css", "/static/ui-theme/ui-theme.js", "/static/ui-theme/ui-theme.css", "/static/ui-theme/parts/ui-tables.js", "/static/ui-theme/parts/ui-tables.css", "/static/ui-theme/icons.svg"])
 def test_the_files_are_served_under_the_policy(gui, path):
     code, head, body = gui.req("GET", path)
     assert code == 200 and body
@@ -179,7 +192,7 @@ def test_the_files_are_served_under_the_policy(gui, path):
 
 
 @pytest.mark.parametrize("path", ["/static/ui-theme/files.json", "/static/ui-theme/../app.js", "/static/ui-theme/parts/core.md",
-                                  "/static/other/app.css", "/static/ui-theme/", "/static/ui-theme/../../server.py"])
+                                  "/static/other/app.css", "/static/ui-theme/", "/static/ui-theme/../../server.py", "/static/ui-theme/parts/files.json", "/static/ui-theme/parts/../files.json"])
 def test_nothing_else_is_served_from_the_copy(gui, path):
     assert gui.req("GET", path)[0] == 404 or path.endswith("app.js")      # that one is the page's own script, by its name
 
@@ -187,8 +200,11 @@ def test_nothing_else_is_served_from_the_copy(gui, path):
 # ------------------------------------------------------------------ the page's part
 def test_every_file_of_the_copy_the_page_names_is_there():
     named = re.findall(r'(?:src|href)="/static/ui-theme/([^"]+)"', HTML)
-    assert named == ["ui-theme.js", "ui-theme-base.css", "ui-components.css", "ui-theme.css"]     # the script first: no flash
-    assert set(named) == set(MANIFEST["files"]) and all((SHARED / n).is_file() for n in named)
+    assert named[0] == "ui-theme.js"                                                              # the script first: no flash
+    core = [n for n in named if not n.startswith("parts/")]
+    assert set(core) == set(MANIFEST["files"]) - {"icons.svg"} and all((SHARED / n).is_file() for n in named + ["icons.svg"])     # the script reads the icons
+    # every file the copy holds of the parts it took is on the page, or the table lacks a piece without a word
+    assert {n for n in named if n.startswith("parts/")} == {f"parts/{f.name}" for f in (SHARED / "parts").iterdir() if f.suffix in (".js", ".css")}
     assert HTML.index("ui-theme.js") < HTML.index("style.css") < HTML.index("ui-theme/ui-theme.css")
 
 

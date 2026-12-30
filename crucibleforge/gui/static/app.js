@@ -91,7 +91,8 @@
   async function refresh() {
     STATE = await api("/api/state");
     $("#problem").hidden = true;
-    renderOverview(); renderRun(); renderSettings(); renderDrillModels();
+    renderOverview(); renderRun(); renderSettings();
+    if (!$("#page-results").hidden && !$("#res-answers").hidden) loadAnswers();
     updateJob(STATE.job);
   }
   function showProblem(title, detail, retry) {
@@ -147,7 +148,7 @@
       ? text("Judge", h("span", { class: "mono" }, judgeName(judge)), `${judge.provider ? `On ${judge.provider}. ` : ""}The test ${test.name} names it, and only its marks count on that board.`)
       : first ? text("Judge", h("span", { class: "mono" }, first.model_id), `On ${first.provider}.`) : text("Judge", h("span", { class: "error" }, "None yet. Open answers cannot be graded without one."));
     const results = STATE.results_models.length ? card(STATE.results_models.map(name => h("div", { class: "row row--keep" }, text(name),
-      h("a", { class: "ui-btn ui-btn--ghost ui-btn--sm", href: "#results/answers", onclick: () => { drill.model = name; }, "aria-label": `Answers of ${name}` }, "See answers"))))
+      h("a", { class: "ui-btn ui-btn--ghost ui-btn--sm", href: "#results/answers", onclick: () => { wantModel = name; }, "aria-label": `Answers of ${name}` }, "See answers"))))
       : card(h("div", { class: "empty" }, h("b", {}, "No results yet"), "Models you have run show up here."));
     fill($("#ov-body"),
       h("section", { class: "group" }, h("div", { class: "group__head" }, h("h2", {}, "Servers"), STATE.providers.length ? check : null), servers),
@@ -332,7 +333,7 @@
   function showResults(view) {
     if (!VIEWS.includes(view)) view = "report";
     for (const v of VIEWS) { const t = $("#tab-" + v), on = v === view; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; $("#res-" + v).hidden = !on; }
-    if (view === "answers") guarded(drill)(); else loadReport();
+    if (view === "answers") loadAnswers(); else loadReport();
   }
   $("#restabs").addEventListener("click", e => { const b = e.target.closest("[data-view]"); if (b) location.hash = "results/" + b.dataset.view; });
   $("#restabs").addEventListener("keydown", e => {
@@ -350,37 +351,62 @@
   });
   $("#reportonly").addEventListener("click", guarded(() => busy($("#reportonly"), "Rebuilding", async () => { await api("/api/report", {}); await loadReport(); toast("Report rebuilt"); })));
 
-  function renderDrillModels() {
-    const s = $("#drillmodel"), names = STATE.results_models, was = drill.model || s.value;
-    s.replaceChildren(...names.map(n => h("option", { value: n }, n)));
-    s.value = names.includes(was) ? was : names[0] || "";
-    if (!$("#page-results").hidden && !$("#res-answers").hidden && drill.shown !== s.value) guarded(drill)();
+  // ---------------------------------------------------------------- answers
+  // Every stored answer of every model, in one table of the shared part `tables`. The list holds no long texts: those
+  // are asked for when a row is opened.
+  const RESULT = { "Passed": ["ok", "ok"], "Failed": ["bad", "bad"], "Failed: refused": ["bad", "bad"], "Judged": ["ok", "ok"], "Judge failed": ["warn", "bad"] };
+  function result(row) {
+    const j = row.judge;
+    if (row.grade) return { pass: "Passed", fail: "Failed" }[row.grade] || level(row.grade);
+    if (j) return j.refused ? "Failed: refused" : j.judge_failed ? "Judge failed" : "Judged";
+    return "No mark yet";
   }
-  $("#drillmodel").addEventListener("change", e => { drill.model = e.target.value; guarded(drill)(); });
-  $("#drillfailed").addEventListener("change", guarded(() => drill()));
-  async function drill() {
-    if (!STATE) return;
-    const s = $("#drillmodel"), box = $("#drill"), failed = $("#drillfailed").checked;
-    if (drill.model && STATE.results_models.includes(drill.model)) s.value = drill.model;
-    const label = s.value; drill.shown = label;
-    if (!label) { $("#drillcount").textContent = ""; fill(box, card(h("div", { class: "empty" }, h("b", {}, "No answers yet"), "Run a model first, then read what it said here.", h("br"), h("a", { class: "ui-btn", href: "#run" }, "Set up a run")))); return; }
-    $("#drillcount").textContent = "Loading";
-    const r = await api(`/api/rows?model=${encodeURIComponent(label)}&failed=${failed ? 1 : 0}`);
-    if (s.value !== label) return;                                    // another model was picked meanwhile
-    $("#drillcount").textContent = r.n > r.rows.length ? `First ${r.rows.length} of ${count(r.n, "answer")}` : count(r.n, "answer");
-    fill(box, r.rows.length ? r.rows.map(answer) : card(h("div", { class: "empty" }, h("b", {}, failed ? "No failed answers" : "No answers stored"), failed ? "Switch off Failed only to read the rest." : "")));
+  const marks = j => j && j.scores ? Object.entries(j.scores).filter(([k]) => k !== "note").map(([k, v]) => `${k} ${v}`).join(", ") : "";
+  const runOf = row => [row.repeat ? `repeat ${row.repeat}` : "", row.turn ? `turn ${row.turn}` : ""].filter(Boolean).join(", ");
+  const named = row => row.case_id + (runOf(row) ? ` (${runOf(row)})` : "");
+  let answers = null, wantModel = null;              // the table; a model that a link asked for
+  const texts = new Map();                           // "model case" -> its full rows, until the list is read again
+  const ANSWER_COLUMNS = [
+    { key: "question", label: "Question", width: 250, value: r => r.case_id, show: r => h("span", { class: "row__text" }, h("b", {}, r.case_id), runOf(r) ? h("small", {}, runOf(r)) : null), text: named, always: true, filter: "text" },
+    { key: "result", label: "Result", type: "choice", width: 160, value: result, show: (r, word) => badge(...(RESULT[word] ? [RESULT[word][0], RESULT[word][1]] : ["", "unknown"]), word) },
+    { key: "model", label: "Model", filter: "choice", width: 200 },          // as text, so a long name wraps
+    { key: "part", label: "Part", type: "choice", width: 150, value: r => cat(r.category) },
+    { key: "level", label: "Level", type: "choice", width: 100, value: r => level(r.difficulty), sort: false },
+    { key: "why", label: "Why", value: r => [r.grade_detail || (r.judge && r.judge.scores && r.judge.scores.note) || marks(r.judge), r.truncated ? "cut off" : ""].filter(Boolean).join(", ") },
+    { key: "speed", label: "Tokens/s", type: "number", width: 140, value: r => (r.metrics || {}).tok_per_s, format: { maximumFractionDigits: 1 }, first: "desc" },
+    { key: "tokens", label: "Tokens", type: "number", value: r => (r.metrics || {}).completion_tokens, first: "desc", hidden: true },
+    { key: "cost", label: "Cost, US$", type: "number", value: r => r.cost_usd, format: { maximumFractionDigits: 6 }, first: "desc", hidden: true },
+    { key: "asked", label: "Question text", value: r => r.prompt, hidden: true },
+  ];
+  async function answerRows() {
+    const lists = await Promise.all(STATE.results_models.map(async model => (await api(`/api/rows?slim=1&model=${encodeURIComponent(model)}`)).rows
+      .map(r => ({ ...r, model, id: JSON.stringify([model, r.bench_run_id, r.case_id, r.repeat, r.turn]) }))));
+    texts.clear();
+    return lists.flat();
   }
-  function answer(row) {
-    const j = row.judge, scores = j && j.scores ? Object.entries(j.scores).filter(([k]) => k !== "note").map(([k, v]) => `${k} ${v}`).join(", ") : "", note = j && j.scores && j.scores.note, m = row.metrics || {};
-    const state = row.grade === "pass" ? ["ok", "ok", "Passed"] : row.grade === "fail" ? ["bad", "bad", "Failed"] : row.grade ? ["", "unknown", level(row.grade)] : j ? (j.judge_failed ? ["warn", "bad", "Judge failed"] : ["ok", "ok", "Judged"]) : ["", "unknown", "No mark yet"];
+  async function answerBody(row) {
+    const key = JSON.stringify([row.model, row.case_id]);
+    if (!texts.has(key)) texts.set(key, api(`/api/rows?model=${encodeURIComponent(row.model)}&case=${encodeURIComponent(row.case_id)}`).catch(e => { texts.delete(key); throw e; }));
+    const full = (await texts.get(key)).rows.find(r => r.bench_run_id === row.bench_run_id && r.repeat === row.repeat && r.turn === row.turn) || {};
+    const j = full.judge, note = j && j.scores && j.scores.note;
     const part = (title, body) => body ? h("div", {}, h("h3", {}, title), h("pre", { tabindex: "0" }, body)) : null;
-    const where = [cat(row.category), level(row.difficulty), row.repeat ? `repeat ${row.repeat}` : "", row.turn ? `turn ${row.turn}` : ""].filter(Boolean).join(", ");
-    const speed = [m.tok_per_s ? `${m.tok_per_s.toFixed(1)} tokens/s` : "", tokens(m.completion_tokens), row.truncated ? "cut off" : ""].filter(Boolean).join(", ");
-    return h("details", { class: "card more item" }, h("summary", {}, h("span", { class: "item__main" }, h("b", {}, row.case_id), h("small", {}, where), (row.grade_detail || note) ? h("small", {}, row.grade_detail || note) : null), h("small", {}, speed), badge(...state)),
-      h("div", { class: "item__body" }, part("Instructions", row.system), part("Question", row.prompt), part("Answer", row.response || "(empty)"),
-        part("Tool calls", row.tool_calls && row.tool_calls.length ? JSON.stringify(row.tool_calls, null, 1) : ""), part("Judge", [scores, note].filter(Boolean).join("\n")),
-        row.reasoning ? h("details", {}, h("summary", {}, `Reasoning (${count(row.reasoning.length, "character")}${row.reasoning.length > 6000 ? ", first 6,000 shown" : ""})`), h("pre", { tabindex: "0" }, row.reasoning.slice(0, 6000))) : null));
+    return h("div", { class: "item__body" }, part("Instructions", full.system), part("Question", full.prompt), part("Answer", full.response || "(empty)"),
+      part("Tool calls", full.tool_calls && full.tool_calls.length ? JSON.stringify(full.tool_calls, null, 1) : ""), part("Marked", full.grade_detail), part("Judge", [marks(j), note].filter(Boolean).join("\n")),
+      full.reasoning ? h("details", {}, h("summary", {}, `Reasoning (${count(full.reasoning.length, "character")}${full.reasoning.length > 6000 ? ", first 6,000 shown" : ""})`), h("pre", { tabindex: "0" }, full.reasoning.slice(0, 6000))) : null);
   }
+  const loadAnswers = guarded(async () => {
+    if (!STATE) return;
+    const box = $("#drill");
+    if (!STATE.results_models.length) { if (answers) answers.destroy(); answers = null; fill(box, card(h("div", { class: "empty" }, h("b", {}, "No answers yet"), "Run a model first, then read what it said here.", h("br"), h("a", { class: "ui-btn", href: "#run" }, "Set up a run")))); return; }
+    if (!answers) {
+      box.replaceChildren();
+      answers = UIComponents.table(box, { name: "answers", columns: ANSWER_COLUMNS, sort: "result", phone: "cards", empty: "No answers stored",
+        expand: answerBody, onOpen: row => answers.expand(row.id) });
+      answers.loading();
+    }
+    try { answers.rows = await answerRows(); } catch (e) { answers.fail({ text: e.message, retry: loadAnswers }); return; }
+    if (wantModel) { answers.filter("model", { in: [wantModel] }); wantModel = null; }
+  });
 
   // ---------------------------------------------------------------- questions
   let CASES = null, asked = false;
