@@ -362,7 +362,8 @@ def stream_messages(base_url: str, api_key: str, model: str, messages: list[dict
                     _line(buffer)
                 if not st["sse"]:
                     raise TransportError("no SSE data in 200 response")
-                if not st["done"] and not st["stop"]:
+                answered = "".join(text_parts).strip() or any(b["type"] == "tool_use" for b in blocks.values())
+                if not st["stop"] and not (st["done"] and answered):
                     raise TransportError("stream dropped before message_stop / stop_reason")
     except (WrongModelError, TransportError):
         raise

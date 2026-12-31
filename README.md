@@ -152,6 +152,7 @@ MIT No Attribution ([MIT-0](LICENSE)). Author: Laser Lloyd. Releases up to 3.7.0
 
 Since release 4.5.1; the 4.5.1 container image does not have them yet.
 
+- **2027-01-01:** A call the provider breaks off (no answer, no finish signal) is asked again and, if it keeps failing, recorded as an error. When the provider had sent a token count, it was stored as an answer worth 0. An answer cut at its token limit still scores as before.
 - **2026-12-31:** The control page is on the newest shared interface kit (ThemeForge 2.6.2, the release). It looks and works as before.
 - **2026-12-31:** On the control page, Results, Answers is now one table of every model's answers: search, filter by model, part, level or result, sort by any of most columns, open a row to read it, and save what shows as CSV. On a phone each answer is a card. The list no longer stops at the first 500 answers.
 - **2026-12-30:** `run --cases` runs the questions of a live bonus pack by their ids, as the text below promised; until now it found only those of packs still being tried out.

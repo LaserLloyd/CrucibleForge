@@ -409,6 +409,14 @@ def test_a_cut_stream_is_a_transport_error(mock, monkeypatch):
         _prov(m).chat(MODEL, [{"role": "user", "content": "Hi"}], max_tokens=8)
 
 
+def test_a_message_that_ends_without_an_answer_or_a_stop_reason_is_a_transport_error(mock, monkeypatch):
+    monkeypatch.setattr(api, "MAX_TRANSPORT_RETRIES", 1)
+    m = mock((200, sse({"type": "message_start", "message": {"model": MODEL, "usage": {"input_tokens": 1}}},
+                       {"type": "message_stop"})))
+    with pytest.raises(api.TransportError, match="dropped"):
+        _prov(m).chat(MODEL, [{"role": "user", "content": "Hi"}], max_tokens=8)
+
+
 # --------------------------------------------------------- spend cap + journal
 
 def test_cap_reached_refuses_the_next_call_as_billing(mock, monkeypatch, tmp_path):
