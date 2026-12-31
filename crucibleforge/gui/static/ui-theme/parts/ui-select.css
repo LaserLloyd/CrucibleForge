@@ -1,7 +1,7 @@
-/* GENERATED part ui-select.css: ThemeForge 2.6.0, drop-in bundle (ui-theme/).
+/* GENERATED part ui-select.css: ThemeForge 2.6.1, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 953c32a80688255c */
+   body sha256: 4a138b098126d174 */
 /* ui-select.css: how ui-select.js looks (optional part of ThemeForge). Directions: docs/parts/select.md */
 
 /* ---- The field --------------------------------------------------------------- */
@@ -93,4 +93,4 @@
   .ui-combo__value[data-ui-empty] { color: GrayText; }
 }
 
-:root { --ui-file-select: "2.6.0"; }
+:root { --ui-file-select: "2.6.1"; }
