@@ -261,11 +261,12 @@ def _cli(*args, env=None):
 
 
 def test_cli_home_json_and_exit_codes(tmp_path):
-    r = _cli("budget", "--home", "--tps", "20", "--json")
+    # one case: these calls prove flags, JSON and exit codes; the full Core and the packs are priced by the in-process tests
+    r = _cli("budget", "--home", "--case", "CL3-paragraph-wrap", "--tps", "20", "--json")
     rep = json.loads(r.stdout)
     assert rep["home"]["tps"] == 20 and "core_home_min" in rep and "packs_min" in rep
     assert (r.returncode == 0) == rep["ok"]
-    fast = _cli("budget", "--home", "--tps", "50000", "--judge-s", "0.01", "--json")
+    fast = _cli("budget", "--home", "--case", "CL3-paragraph-wrap", "--tps", "50000", "--judge-s", "0.01", "--json")
     assert json.loads(fast.stdout)["home"]["tps"] == 50000
     one = _cli("budget", "--home", "--case", "CL3-paragraph-wrap", "--tps", "20")
     assert one.returncode == 0 and "CL3-paragraph-wrap" in one.stdout and "partial" in one.stdout
@@ -277,7 +278,7 @@ def test_cli_home_json_and_exit_codes(tmp_path):
 def test_budget_needs_no_results_dir_or_models_yaml(tmp_path):
     import os
     env = dict(os.environ, CRUCIBLEFORGE_RESULTS=str(tmp_path / "nothing-here"))
-    r = _cli("budget", "--home", "--tps", "20", env=env)
+    r = _cli("budget", "--home", "--case", "CL3-paragraph-wrap", "--tps", "20", env=env)
     assert "core_home_min" in r.stdout, r.stderr + r.stdout
     assert not (tmp_path / "nothing-here").exists()
 
@@ -377,9 +378,17 @@ def test_every_digest_case_id_is_in_the_public_case_table(reference):
         assert set(m["cases"]) <= set(table), (label, set(m["cases"]) - set(table))
 
 
-def test_cli_require_measured_fails_on_the_committed_tree():
-    r = _cli("budget", "--home", "--require-measured")
-    assert r.returncode == 1 and "ESTIMATE only" in r.stdout
+def test_cli_require_measured_fails_on_the_committed_tree(monkeypatch, capsys):
+    """In this process and without the bonus packs: pricing them builds every pack case (half of the three minutes a
+    child process took), and the packs are reported, never part of this check."""
+    from crucibleforge import cli
+    monkeypatch.setattr(profiles, "_dirs", lambda cfg: [profiles.PROFILES_DIR])    # the LIVE bench45, not the legacy one
+    compute = budget.compute
+    monkeypatch.setattr(budget, "compute", lambda *a, **k: compute(*a, **{**k, "packs": False}))
+    with pytest.raises(SystemExit) as done:
+        cli.main(["budget", "--home", "--require-measured"])
+    assert done.value.code == 1
+    assert "ESTIMATE only" in capsys.readouterr().out
 
 
 def test_core_limit_is_the_profiles_run_ceiling_and_the_home_figure_is_reported(monkeypatch):
