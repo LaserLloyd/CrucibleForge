@@ -1,7 +1,7 @@
-/* GENERATED part ui-tables.css: ThemeForge 2.6.1, drop-in bundle (ui-theme/).
+/* GENERATED part ui-tables.css: ThemeForge 2.6.2, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: e9e661a7b9bf91a9 */
+   body sha256: 44b73f7318ebd5b5 */
 /* ui-tables.css: how ui-tables.js looks (optional part of ThemeForge). Directions: docs/parts/tables.md */
 
 .ui-tables { position: relative; min-width: 0; }
@@ -155,4 +155,4 @@
   .ui-tables__table tr[aria-selected="true"] > td { outline: 1px solid Highlight; outline-offset: -1px; }
 }
 
-:root { --ui-file-tables: "2.6.1"; }
+:root { --ui-file-tables: "2.6.2"; }

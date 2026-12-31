@@ -19,10 +19,10 @@ One page served by `crucibleforge gui`: Overview, Run, Results, Questions, Setti
 
 Try it: `uv run crucibleforge gui`. Test it: `uv run pytest -q tests/test_gui_page_20261224.py`.
 
-<!-- themeforge:start 2.6.1, generated: change ThemeForge, not this -->
+<!-- themeforge:start 2.6.2, generated: change ThemeForge, not this -->
 ## Shared parts in this repository
 
-Copied from ThemeForge 2.6.1 into `crucibleforge/gui/static/ui-theme/`. **Never edit files there.**
+Copied from ThemeForge 2.6.2 into `crucibleforge/gui/static/ui-theme/`. **Never edit files there.**
 
 | Part | Use it for | Directions |
 |---|---|---|

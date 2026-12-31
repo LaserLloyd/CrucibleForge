@@ -1,7 +1,7 @@
-/* GENERATED part ui-dates.js: ThemeForge 2.6.1, drop-in bundle (ui-theme/).
+/* GENERATED part ui-dates.js: ThemeForge 2.6.2, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 11f4e0464ca01b40 */
+   body sha256: 934725de47b9f002 */
 /* ui-dates.js: days, times, months, weeks, a span of two days, and the hours of a week (optional part of
    ThemeForge; needs ui-components.js and ui-layers.js). Directions: docs/parts/dates.md, dates.week.md
 
@@ -850,5 +850,5 @@
   UI.wire('input[data-ui-date]', (el) => date(el));
   UI.wire('[data-ui-range]', (el) => { const two = el.querySelectorAll('input[type="date"]'); dateRange(two[0], two[1]); });
   UI.wire('input[data-ui-week]', (el) => week(el));
-  UI.part('dates', /*@version*/'2.6.1', true);
+  UI.part('dates', /*@version*/'2.6.2', true);
 })(window);

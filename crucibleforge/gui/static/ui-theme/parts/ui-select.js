@@ -1,7 +1,7 @@
-/* GENERATED part ui-select.js: ThemeForge 2.6.1, drop-in bundle (ui-theme/).
+/* GENERATED part ui-select.js: ThemeForge 2.6.2, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 4346f4084df44919 */
+   body sha256: f511a090ce175d31 */
 /* ui-select.js: a drop-down that looks like the app: search, pictures, several at once, free text,
    choices from a server (optional part of ThemeForge; needs ui-components.js and ui-layers.js).
    Directions: docs/parts/select.md
@@ -365,7 +365,7 @@
       if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
       const from = e.target || field;
       if (from.closest('.ui-combo__foot, .ui-combo__note, .ui-dialog__header, .ui-dialog__handle')) return;
-      const typing = from.tagName === 'INPUT', plainKey = !e.ctrlKey && !e.metaKey && !e.altKey, done = () => { e.preventDefault(); e.stopPropagation(); };
+      const typing = from.tagName === 'INPUT', plainKey = !e.ctrlKey && !e.metaKey && !e.altKey, done = () => { e.preventDefault(); e.stopImmediatePropagation(); };
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         done();
         if (!open) { query = ''; show(); } else if (e.altKey && e.key === 'ArrowUp') shut(); else step(e.key === 'ArrowDown' ? 1 : -1, true);
@@ -384,7 +384,7 @@
         if (find) { find.focus(); find.value += e.key; find.dispatchEvent(new Event('input', { bubbles: true })); } else letter(e.key);
       }
     }
-    field.addEventListener('keydown', keys);
+    field.addEventListener('keydown', keys, true);          // before the app's own keys on its <input>: Enter takes a choice first, and only then sends
     if (free) {
       const inline = () => { native.inputMode = UI.panel.phone() ? 'none' : modeBefore; };
       const modeBefore = native.inputMode;
@@ -436,5 +436,5 @@
   UI.select = select;
   UI.select.sums = { fold, score };
   UI.wire('select[data-ui-select]:not([data-ui-select="off"]), input[data-ui-select], [data-ui-selects] select:not([data-ui-select="off"])', (el) => select(el));
-  UI.part('select', /*@version*/'2.6.1', true);
+  UI.part('select', /*@version*/'2.6.2', true);
 })(window);

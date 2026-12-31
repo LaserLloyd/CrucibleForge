@@ -1,7 +1,7 @@
-/* GENERATED part ui-tables.js: ThemeForge 2.6.1, drop-in bundle (ui-theme/).
+/* GENERATED part ui-tables.js: ThemeForge 2.6.2, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 95d5254ed9d823fd */
+   body sha256: eb46299b6c86bca2 */
 /* ui-tables.js: tables with search, filters, columns to move and resize, rows to choose, open and edit, groups,
    totals, and any number of rows (optional part of ThemeForge; needs ui-components.js, ui-layers.js, ui-lists.js,
    ui-menus.js, ui-select.js and ui-dates.js). Directions: docs/parts/tables.md, tables.data.md, tables.edit.md
@@ -365,7 +365,7 @@
         focus = find || rows[0] && rows[0].querySelector('input');
         body = node('div', { class: 'ui-tables__choices' }, find, node('div', { class: 'ui-tables__list' }, rows));
       } else {
-        focus = node('input', { class: 'ui-input', type: 'text', value: f.text || null, on: { input: (e) => set({ text: e.target.value }), keydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); box.close(); } } } });
+        focus = node('input', { class: 'ui-input', type: 'text', value: f.text || null, on: { input: (e) => set({ text: e.target.value }), keydown: (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); box.close(); } } } });
         body = field('tableContains', focus);
       }
       const box = UI.panel(chip, { content: node('div', { class: 'ui-tables__ask' }, body), label: c.label, title: c.label, className: 'ui-tables__panel', focus, back: chip.firstChild, onClose: () => { asking = null; drawChips(); } });
@@ -721,7 +721,7 @@
       };
       editing = me2;
       td.onkeydown = (e) => {
-        if (over || e.defaultPrevented || e.isComposing || !td.contains(e.target)) return;
+        if (over || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !td.contains(e.target)) return;
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); td.focus(); } else if (e.key === 'Enter' && c.type !== 'choice') { e.preventDefault(); e.stopPropagation(); me2.save('down'); } else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); me2.save(e.shiftKey ? 'back' : 'next'); } else e.stopPropagation();
       };
       td.onfocusout = () => global.setTimeout(() => { const a = doc.activeElement; if (!over && !busy && !td.contains(a) && !(a && a.closest('.ui-combo__panel, .ui-date__panel')) && !td.hasAttribute('data-ui-wrong')) me2.save(''); }, 0);
@@ -929,5 +929,5 @@
   UI.table.sums = { compare, collator, cellValue, fits, told, words, csv: (rows) => rows.map(line).join('\r\n') };
   // Those the small one of `lists` took before this file came.
   doc.querySelectorAll('table[data-ui-table]').forEach((el) => { if (small.of(el)) table(el); });
-  UI.part('tables', /*@version*/'2.6.1', true);
+  UI.part('tables', /*@version*/'2.6.2', true);
 })(window);
